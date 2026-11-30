@@ -23,7 +23,12 @@ internal static class CalendarFocusedChecks
         foreach (var task in tasks) task.AssignOwner(account.UserId);
         try
         {
-            using (var db = Open()) { db.Tasks.AddRange(tasks); await db.SaveChangesAsync(); }
+            using (var db = Open())
+            {
+                var project = new ProjectService(db, account).GetOrCreateDefault();
+                foreach (var task in tasks) task.ProjectId = project.Id;
+                db.Tasks.AddRange(tasks); await db.SaveChangesAsync();
+            }
             await using var host = await TestAuthHost.Start(connection.ConnectionString);
             using var session = host.CreateSession();
             await host.SignIn(session, account);

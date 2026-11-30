@@ -5,6 +5,7 @@ namespace WorkFlow.Mvc.ViewModels;
 public class TaskListViewModel
 {
     public required string ProjectName { get; init; }
+    public Project? Project { get; init; }
     public required List<TaskItem> Tasks { get; init; }
     public string ViewMode { get; init; } = "list";
     public TaskFilterViewModel Filter { get; init; } = new();

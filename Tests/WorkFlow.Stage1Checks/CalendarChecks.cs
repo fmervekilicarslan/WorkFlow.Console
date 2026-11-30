@@ -53,6 +53,8 @@ internal static class CalendarChecks
         try
         {
             using var setup = open();
+            var defaultProject = new ProjectService(setup, account).GetOrCreateDefault();
+            foreach (var fixture in fixtures) fixture.ProjectId = defaultProject.Id;
             setup.Tasks.AddRange(fixtures); await setup.SaveChangesAsync();
             var service = new TaskService(setup, account);
             var range = service.TakvimGorevleriniGetir(start, end, marker);
@@ -75,7 +77,7 @@ internal static class CalendarChecks
             using (var db = new WorkFlowDbContext(new DbContextOptionsBuilder<WorkFlowDbContext>()
                 .UseNpgsql(setup.Database.GetConnectionString()).AddInterceptors(commands).Options))
             {
-                var controller = new CalendarController(new TaskService(db, account), new Project("QA"));
+                var controller = new CalendarController(new TaskService(db, account), new ProjectService(db, account));
                 var model = (CalendarViewModel)((ViewResult)controller.Index(new CalendarFilterViewModel { Search = marker }, "day", "2028-02-29")).Model!;
                 Check(commands.Sql.Count == 3 && model.Days.Count == 1 && model.Days[0].Tasks.Count == 10, "controller executes range plus undated count/page queries");
                 Check(!db.ChangeTracker.Entries<TaskItem>().Any(), "all calendar query results are AsNoTracking");

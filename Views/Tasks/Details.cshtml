@@ -1,19 +1,20 @@
 @model TaskDetailsViewModel
 @using WorkFlow.Mvc.Services
-@{ ViewData["Title"] = "Görev detayı"; ViewData["PenPage"] = "details"; var task = Model.Task; }
+@{ ViewData["Title"] = "Görev detayı"; ViewData["PenPage"] = "details"; var task = Model.Task; ViewData["SelectedProject"] = Model.ProjectId == task.ProjectId ? task.Project : null; }
 <div class="pen-heading pen-detail-heading">
     <div>
-        <a class="pen-back" asp-action="Index"><partial name="_PenIcon" model='"back"' />Görevlere dön</a>
+        <a class="pen-back" asp-action="Index" asp-route-projectId="@Model.ProjectId"><partial name="_PenIcon" model='"back"' />Görevlere dön</a>
         <p class="pen-detail-code">@task.Code</p>
         <h1 class="pen-detail-title">@task.Title</h1>
     </div>
-    <a class="pen-button pen-primary" asp-action="Edit" asp-route-id="@task.Id"><partial name="_PenIcon" model='"edit"' />Görevi düzenle</a>
+    @if (task.Project?.IsArchived != true) { <a class="pen-button pen-primary" asp-action="Edit" asp-route-id="@task.Id" asp-route-projectId="@Model.ProjectId"><partial name="_PenIcon" model='"edit"' />Görevi düzenle</a> }
 </div>
 <partial name="_PenFeedback" />
 <article class="pen-detail-card">
     <h2>Görev bilgileri</h2>
     <dl class="pen-detail-grid">
         <div><dt>Görev kodu</dt><dd>@task.Code</dd></div>
+        <div><dt>Proje</dt><dd><a asp-controller="Projects" asp-action="Details" asp-route-id="@task.ProjectId">@task.Project?.Name</a></dd></div>
         <div><dt>Öncelik</dt><dd><span class="pen-priority priority-@task.Priority.ToString().ToLowerInvariant()">@(task.Priority == Priority.Normal ? "Medium" : task.Priority.ToString())</span></dd></div>
         <div><dt>Durum</dt><dd>@(task.Status == Status.Todo ? "Yapılacak" : task.Status == Status.InProgress ? "Devam ediyor" : "Tamamlandı")</dd></div>
         <div><dt>Oluşturulma (Türkiye saati)</dt><dd>@TimeZoneInfo.ConvertTimeFromUtc(task.CreatedDate, TaskDates.Istanbul).ToString("dd.MM.yyyy HH:mm")</dd></div>

@@ -203,7 +203,7 @@
         let dragged = null;
         board.querySelectorAll('[data-board-card]').forEach(card => {
             card.addEventListener('dragstart', event => {
-                if (card.dataset.pending === 'true' || event.target.closest('select, a')) { event.preventDefault(); return; }
+                if (!card.querySelector('[data-board-status]') || card.dataset.pending === 'true' || event.target.closest('select, a')) { event.preventDefault(); return; }
                 dragged = card;
                 event.dataTransfer.effectAllowed = 'move';
                 event.dataTransfer.setData('text/plain', card.dataset.taskId);

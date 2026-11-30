@@ -1,0 +1,20 @@
+@model ProjectIndexViewModel
+@{ ViewData["Title"] = "Projelerim"; ViewData["PenPage"] = "projects"; }
+<div class="pen-mobile-context">Projelerim</div>
+<div class="pen-heading"><div><p class="pen-eyebrow">ÇALIŞMA ALANI</p><h1>Projelerim</h1><p>Projelerini ve çalışmalarını bir arada yönet.</p></div><a class="pen-button pen-primary" asp-action="Create"><partial name="_PenIcon" model='"plus"' />Yeni proje</a></div>
+<partial name="_PenFeedback" />
+@foreach (var archived in new[] { false, true })
+{
+    var projects = Model.Projects.Where(project => project.IsArchived == archived).ToList();
+    <section class="pen-project-section" aria-labelledby="@(archived ? "archived-projects" : "active-projects")">
+        <div class="pen-project-section-heading"><h2 id="@(archived ? "archived-projects" : "active-projects")">@(archived ? "Arşivlenen projeler" : "Aktif projeler")</h2><span>@projects.Count</span></div>
+        @if (projects.Count == 0) { <p class="pen-project-empty">@(archived ? "Arşivlenmiş proje yok." : "Henüz aktif proje yok.")</p> }
+        else { <div class="pen-project-grid">@foreach (var project in projects) {
+            <a class="pen-project-card" asp-action="Details" asp-route-id="@project.Id">
+                <span class="pen-project-mark" style="--project-color:@project.Color" aria-hidden="true">@(project.Icon switch { "briefcase" => "▣", "code" => "⌘", "star" => "★", "rocket" => "✦", "book" => "▤", _ => "▰" })</span>
+                <span class="pen-project-card-body"><strong>@project.Name</strong><span class="pen-project-code">@project.Code @(project.IsDefault ? "· Varsayılan" : "")</span><span class="pen-project-description">@(string.IsNullOrWhiteSpace(project.Description) ? "Açıklama eklenmemiş." : project.Description)</span></span>
+                <span class="pen-project-arrow" aria-hidden="true">→</span>
+            </a>
+        }</div> }
+    </section>
+}

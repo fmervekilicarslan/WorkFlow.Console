@@ -32,6 +32,7 @@ internal static class AuthenticationChecks
         using var beforeDb = open();
         var originalUsers = JsonSerializer.Serialize(await beforeDb.Users.AsNoTracking().OrderBy(u => u.Id).ToListAsync());
         var marker = "AUTH-" + Guid.NewGuid().ToString("N");
+        var quarantineId = Guid.NewGuid();
         var emailA = marker.ToLowerInvariant() + "-a@example.invalid"; var emailB = marker.ToLowerInvariant() + "-b@example.invalid";
         var browserEmail = marker.ToLowerInvariant() + "-browser@example.invalid";
         var secret = "Qa!9zA" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -227,7 +228,14 @@ internal static class AuthenticationChecks
             var taskA = new TaskItem(marker + " own-a", "A private task", Priority.Critical, Status.Todo) { DueDate = TaskDates.ToUtc(new DateOnly(2028, 2, 29)) }; taskA.AssignOwner(ownerA);
             var taskB = new TaskItem(marker + " own-b", "B private task", Priority.Critical, Status.Todo) { DueDate = taskA.DueDate }; taskB.AssignOwner(ownerB);
             var legacy = new TaskItem(marker + " legacy", "No owner must remain invisible", Priority.Critical, Status.Todo);
-            using (var db = open()) { db.Tasks.AddRange(taskA, taskB, legacy); await db.SaveChangesAsync(); }
+            using (var db = open())
+            {
+                taskA.ProjectId = new ProjectService(db, new TestCurrentUser(ownerA)).GetOrCreateDefault().Id;
+                taskB.ProjectId = new ProjectService(db, new TestCurrentUser(ownerB)).GetOrCreateDefault().Id;
+                db.Projects.Add(new Project { Id = quarantineId, Name = marker, Code = "Q" + quarantineId.ToString("N")[..20], TaskCodePrefix = "WF", IsDefault = true });
+                legacy.ProjectId = quarantineId;
+                db.Tasks.AddRange(taskA, taskB, legacy); await db.SaveChangesAsync();
+            }
             using (var db = open())
             {
                 var anonymousService = new TaskService(db);
@@ -401,6 +409,9 @@ internal static class AuthenticationChecks
         {
             using var db = open();
             await db.Tasks.Where(t => t.Title.StartsWith(marker)).ExecuteDeleteAsync();
+            var userIds = await db.Users.Where(u => u.Email == emailA || u.Email == emailB || u.Email == browserEmail).Select(u => u.Id).ToArrayAsync();
+            await TestAccount.CleanupProjects(db, userIds);
+            await db.Projects.Where(p => p.Id == quarantineId && p.Name == marker).ExecuteDeleteAsync();
             await db.Users.Where(u => u.Email == emailA || u.Email == emailB || u.Email == browserEmail).ExecuteDeleteAsync();
         }
         Check(await Snapshot() == original, "all original tasks preserved after owned authentication fixtures are cleaned");

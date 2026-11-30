@@ -7,7 +7,7 @@
 }
 <article class="pen-calendar-task">
     <span class="pen-task-code">@Model.Code</span>
-    <a asp-controller="Tasks" asp-action="Details" asp-route-id="@Model.Id">@Model.Title</a>
+    <a asp-controller="Tasks" asp-action="Details" asp-route-id="@Model.Id" asp-route-projectId="@((ViewData["SelectedProject"] as WorkFlow.Mvc.Models.Project)?.Id)">@Model.Title</a>
     <div class="pen-calendar-task-meta"><span class="pen-priority priority-@Model.Priority.ToString().ToLowerInvariant()">@priority</span><span>@status</span></div>
     @if (Model.DueDate.HasValue)
     {

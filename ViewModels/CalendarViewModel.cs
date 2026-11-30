@@ -5,6 +5,7 @@ namespace WorkFlow.Mvc.ViewModels;
 public sealed class CalendarViewModel
 {
     public required string ProjectName { get; init; }
+    public Project? Project { get; init; }
     public string ViewMode { get; init; } = "month";
     public DateOnly SelectedDate { get; init; }
     public DateOnly Today { get; init; }

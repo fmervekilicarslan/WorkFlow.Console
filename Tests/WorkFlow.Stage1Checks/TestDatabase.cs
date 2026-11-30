@@ -63,7 +63,7 @@ internal static class TestDatabase
         await using var raw = new NpgsqlConnection(connection.ConnectionString); await raw.OpenAsync();
         async Task<string> Scalar(string sql)
         { await using var cmd = new NpgsqlCommand(sql, raw); return (await cmd.ExecuteScalarAsync())?.ToString() ?? ""; }
-        const string SnapshotSql = "SELECT COALESCE(jsonb_agg(to_jsonb(t) - 'OwnerId' ORDER BY t.\"Id\"), '[]'::jsonb)::text FROM \"Tasks\" t";
+        const string SnapshotSql = "SELECT COALESCE(jsonb_agg(to_jsonb(t) - ARRAY['OwnerId','ProjectId','TaskCodePrefix','AssigneeId'] ORDER BY t.\"Id\"), '[]'::jsonb)::text FROM \"Tasks\" t";
         const string UsersSnapshotSql = """
             SELECT CASE WHEN to_regclass('public."AspNetUsers"') IS NULL THEN 'missing' ELSE 'present' END
             """;
@@ -77,6 +77,7 @@ internal static class TestDatabase
         string? accountsBefore = null;
         var legacyUserInserted = false;
         var id = Guid.NewGuid(); var marker = "AUTH-MIGRATION-" + id.ToString("N");
+        var ownedId = Guid.NewGuid();
         var inserted = false;
         try
         {
@@ -99,6 +100,13 @@ internal static class TestDatabase
                 insert.Parameters.AddWithValue("due", new DateTime(2028, 2, 28, 21, 0, 0, DateTimeKind.Utc));
                 await insert.ExecuteNonQueryAsync(); inserted = true;
             }
+            if (legacyUserInserted)
+            {
+                await using var insertOwned = new NpgsqlCommand("INSERT INTO \"Tasks\" (\"Id\",\"Title\",\"Description\",\"Status\",\"Priority\",\"CreatedDate\",\"OwnerId\") VALUES (@id,@title,'owned preservation fixture',0,1,@created,@owner)", raw);
+                insertOwned.Parameters.AddWithValue("id", ownedId); insertOwned.Parameters.AddWithValue("title", marker + " owned");
+                insertOwned.Parameters.AddWithValue("created", DateTime.UtcNow); insertOwned.Parameters.AddWithValue("owner", legacyUserId);
+                await insertOwned.ExecuteNonQueryAsync();
+            }
             var legacySnapshot = await Scalar(SnapshotSql); var sequence = await Scalar(SequenceSql);
             using (var db = Open()) await db.Database.MigrateAsync();
             Check(await Scalar(SnapshotSql) == legacySnapshot, "every pre-existing task field, Guid, permanent code and timestamp survives Identity migration");
@@ -116,6 +124,17 @@ internal static class TestDatabase
             {
                 var legacy = await db.Tasks.AsNoTracking().SingleAsync(t => t.Id == id); legacyCode = legacy.Code;
                 Check(legacy.OwnerId is null, "legacy fixture remains unowned rather than assigned to an account");
+                var quarantine = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == legacy.ProjectId);
+                Check(quarantine.OwnerId is null && legacy.TaskCodePrefix == "WF", "unowned legacy task is isolated in a restricted project with its WF code preserved");
+                Check(!await db.Tasks.AnyAsync(t => t.ProjectId == Guid.Empty), "migration assigns every legacy task to a project");
+                Check(!await db.Tasks.Join(db.Projects, t => t.ProjectId, p => p.Id, (t, p) => new { t.OwnerId, ProjectOwner = p.OwnerId })
+                    .AnyAsync(item => item.OwnerId != null && item.OwnerId != item.ProjectOwner), "owned legacy tasks remain with projects belonging to their existing owners");
+                if (legacyUserInserted)
+                {
+                    var owned = await db.Tasks.Include(t => t.Project).AsNoTracking().SingleAsync(t => t.Id == ownedId);
+                    Check(owned.OwnerId == legacyUserId && owned.Project is { IsDefault: true } && owned.Project.OwnerId == legacyUserId
+                        && owned.TaskCodePrefix == "WF", "owned legacy fixture gets its user's default project and keeps its WF prefix");
+                }
             }
             await using var host = await TestAuthHost.Start(connection.ConnectionString);
             await using var a = await TestAccount.Create(Open); await using var b = await TestAccount.Create(Open);
@@ -133,16 +152,17 @@ internal static class TestDatabase
         }
         finally
         {
+            if (inserted)
+            {
+                await using var delete = new NpgsqlCommand("DELETE FROM \"Tasks\" WHERE (\"Id\"=@id OR \"Id\"=@ownedId) AND \"Title\" LIKE @title", raw);
+                delete.Parameters.AddWithValue("id", id); delete.Parameters.AddWithValue("ownedId", ownedId); delete.Parameters.AddWithValue("title", marker + "%"); await delete.ExecuteNonQueryAsync();
+            }
             if (legacyUserInserted)
             {
+                using (var cleanup = Open()) await TestAccount.CleanupProjects(cleanup, [legacyUserId]);
                 await using var deleteUser = new NpgsqlCommand("DELETE FROM \"AspNetUsers\" WHERE \"Id\"=@id AND \"UserName\"='legacy-profile-fixture'", raw);
                 deleteUser.Parameters.AddWithValue("id", legacyUserId);
                 await deleteUser.ExecuteNonQueryAsync();
-            }
-            if (inserted)
-            {
-                await using var delete = new NpgsqlCommand("DELETE FROM \"Tasks\" WHERE \"Id\"=@id AND \"Title\"=@title", raw);
-                delete.Parameters.AddWithValue("id", id); delete.Parameters.AddWithValue("title", marker); await delete.ExecuteNonQueryAsync();
             }
             Check(await Scalar(SnapshotSql) == original, "owned migration fixture cleaned; all original task fields preserved");
         }

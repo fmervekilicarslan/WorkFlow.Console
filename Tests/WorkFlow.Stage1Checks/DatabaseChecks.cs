@@ -23,8 +23,7 @@ internal static class DatabaseChecks
         }
         using var baselineDb = Open();
         var applied = (await baselineDb.Database.GetAppliedMigrationsAsync()).ToArray();
-        Check(applied.SequenceEqual(new[] { "20261104172505_InitialPostgres", "20261109075834_AddPersistentTaskCodes", "20261118130842_AddIdentityAndTaskOwnership", "20261118142006_AddDisplayNameToApplicationUser", "20261123120120_AddAccountProfilePhoto" })
-            && applied.SequenceEqual(baselineDb.Database.GetMigrations()), "All original, Identity and profile migrations are applied in order with no pending schema changes");
+        Check(applied.Length == 6 && applied.SequenceEqual(baselineDb.Database.GetMigrations()), "All original, Identity, profile and project migrations applied in order with no pending schema changes");
         var original = await baselineDb.Tasks.AsNoTracking().OrderBy(t => t.Id).ToListAsync();
         var originalJson = JsonSerializer.Serialize(original);
         var owned = new ConcurrentDictionary<Guid, byte>();
@@ -83,9 +82,9 @@ internal static class DatabaseChecks
             {
                 try
                 {
-                    await duplicate.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"Tasks\" (\"Id\", \"Title\", \"Description\", \"Status\", \"Priority\", \"CreatedDate\", \"CodeNumber\") VALUES ({duplicateId}, {marker}, {marker}, {0}, {0}, {DateTime.UtcNow}, {created[0].CodeNumber})");
+                    await duplicate.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"Tasks\" (\"Id\", \"Title\", \"Description\", \"Status\", \"Priority\", \"CreatedDate\", \"CodeNumber\", \"ProjectId\", \"TaskCodePrefix\") VALUES ({duplicateId}, {marker}, {marker}, {0}, {0}, {DateTime.UtcNow}, {created[0].CodeNumber}, {created[0].ProjectId}, {created[0].TaskCodePrefix})");
                 }
-                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && ex.ConstraintName == "IX_Tasks_CodeNumber")
+                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && ex.ConstraintName == "IX_Tasks_ProjectId_CodeNumber")
                 { rejected = true; }
             }
             Check(rejected, "Database rejects duplicate CodeNumber with unique index");

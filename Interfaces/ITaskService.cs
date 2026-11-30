@@ -5,17 +5,17 @@ namespace WorkFlow.Mvc.Interfaces;
 
 public interface ITaskService
 {
-    void GorevEkle(TaskItem yeniGorev);
+    void GorevEkle(TaskItem yeniGorev, Guid? projectId = null);
     void GorevSil(Guid gorevId);
     void GorevDurumunuGuncelle(Guid gorevId, Status yeniDurum);
-    List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null);
-    TaskSummary OzetGetir();
+    List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null);
+    TaskSummary OzetGetir(Guid? projectId = null);
     TaskItem? GorevGetir(Guid id);
     bool GorevGuncelle(Guid id, string title, string? description, Priority priority, Status status, DateTime? dueDate);
     TaskPage SayfaliGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
-        TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10);
+        TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10, Guid? projectId = null);
     List<TaskItem> TakvimGorevleriniGetir(DateTime startUtc, DateTime endUtc,
-        string? search = null, Status? status = null, Priority? priority = null);
+        string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null);
     TaskPage TarihsizGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
-        int page = 1, int pageSize = 10);
+        int page = 1, int pageSize = 10, Guid? projectId = null);
 }

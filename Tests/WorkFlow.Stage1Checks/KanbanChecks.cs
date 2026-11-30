@@ -108,7 +108,7 @@ internal static class KanbanChecks
         })
         {
             var fake = new FailingService(failure);
-            var controller = new TasksController(fake, new Project("Kanban test"));
+            var controller = new TasksController(fake, null!);
             var result = controller.UpdateBoardStatus(fake.Task.Id, Status.Completed) as ObjectResult;
             var json = JsonSerializer.Serialize(result?.Value);
             Check(result?.StatusCode == expected && json.Contains("\"success\":false") && !json.Contains("private-provider-detail"),
@@ -123,16 +123,16 @@ internal static class KanbanChecks
         public TaskItem Task { get; } = new("Kanban failure test", "", Priority.Normal, Status.Todo);
         public TaskItem? GorevGetir(Guid id) => Task;
         public void GorevDurumunuGuncelle(Guid id, Status status) => throw failure;
-        public void GorevEkle(TaskItem task) => throw new NotSupportedException();
+        public void GorevEkle(TaskItem task, Guid? projectId = null) => throw new NotSupportedException();
         public void GorevSil(Guid id) => throw new NotSupportedException();
-        public List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null) => throw new NotSupportedException();
-        public TaskSummary OzetGetir() => throw new NotSupportedException();
+        public List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null) => throw new NotSupportedException();
+        public TaskSummary OzetGetir(Guid? projectId = null) => throw new NotSupportedException();
         public List<TaskItem> TakvimGorevleriniGetir(DateTime startUtc, DateTime endUtc, string? search = null,
-            Status? status = null, Priority? priority = null) => throw new NotSupportedException();
+            Status? status = null, Priority? priority = null, Guid? projectId = null) => throw new NotSupportedException();
         public TaskPage TarihsizGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
-            int page = 1, int pageSize = 10) => throw new NotSupportedException();
+            int page = 1, int pageSize = 10, Guid? projectId = null) => throw new NotSupportedException();
         public bool GorevGuncelle(Guid id, string title, string? description, Priority priority, Status status, DateTime? dueDate) => throw new NotSupportedException();
         public TaskPage SayfaliGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
-            TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10) => throw new NotSupportedException();
+            TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10, Guid? projectId = null) => throw new NotSupportedException();
     }
 }

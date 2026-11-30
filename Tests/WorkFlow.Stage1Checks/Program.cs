@@ -77,11 +77,12 @@ Check(sql.Contains("ILIKE") && sql.Contains(" OR ") && sql.Contains("Status") &&
 Check(sql.Contains("ORDER BY") && sql.Contains("CreatedDate\" DESC"), "Newest-first SQL ordering");
 Check(sql.Contains("\\%") && sql.Contains("\\_"), "Search wildcard characters escaped");
 var entity = db.Model.FindEntityType(typeof(TaskItem))!;
-Check(entity.GetIndexes().Any(i => i.IsUnique && i.Properties.Any(p => p.Name == "CodeNumber")), "Task code has a database unique index");
+Check(entity.GetIndexes().Any(i => i.IsUnique && i.Properties.Select(p => p.Name).SequenceEqual(new[] { "ProjectId", "CodeNumber" })), "Task code has a database project-scoped unique index");
 Check(entity.FindProperty("CodeNumber")!.GetDefaultValueSql()!.Contains("nextval"), "Code is database sequence generated");
 var migrationSql = db.GetService<IMigrator>().GenerateScript("20261104172505_InitialPostgres");
 Check(migrationSql.Contains("CREATE SEQUENCE") && migrationSql.Contains("UPDATE \"Tasks\"") && migrationSql.Contains("CREATE UNIQUE INDEX"), "Migration backfills existing tasks and adds uniqueness");
 Check(!migrationSql.Contains("DROP TABLE") && !migrationSql.Contains("DELETE FROM"), "Forward migration does not remove existing tasks");
+Check(entity.FindProperty("ProjectId") is { IsNullable: false } && entity.GetForeignKeys().Any(f => f.Properties.Any(p => p.Name == "ProjectId")), "Every persisted task requires a project foreign key");
 var task = new TaskItem("Title", "Description", Priority.Normal, Status.Todo);
 entity.FindProperty("CodeNumber")!.PropertyInfo!.SetValue(task, 1001L);
 Check(task.Code == "WF-1001" && task.Id != Guid.Empty, "Code grows beyond three digits while retaining Guid identity");

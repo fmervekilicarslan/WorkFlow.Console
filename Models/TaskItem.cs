@@ -6,7 +6,17 @@ public class TaskItem
 {
     public Guid Id { get; private set; }
     public long CodeNumber { get; private set; }
-    public string Code => $"WF-{CodeNumber.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)}";
+    public string Code => $"{TaskCodePrefix}-{CodeNumber.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)}";
+    public Guid ProjectId { get; set; }
+    public Project? Project { get; set; }
+    public string TaskCodePrefix { get; set; } = "WF";
+    public string? AssigneeId { get; set; }
+
+    public void AssignProjectCode(long number, string prefix)
+    {
+        CodeNumber = number;
+        TaskCodePrefix = prefix;
+    }
     public string Description { get; set; }
     public string Title { get; set; }
     public Status Status { get; set; }

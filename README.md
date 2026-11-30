@@ -1,18 +1,21 @@
 # WorkFlow.Mvc
 
-WorkFlow, kişisel işleri planlamak ve takip etmek için geliştirilmiş bir ASP.NET Core MVC uygulamasıdır. Aynı görevleri Liste, Kanban ve Takvim üzerinden yönetebilirsiniz.
+WorkFlow, kişisel projeleri ve görevleri planlamak için geliştirilmiş bir ASP.NET Core MVC uygulamasıdır. Projeler arasında geçiş yapabilir ve görevleri Liste, Kanban ve Takvim üzerinden yönetebilirsiniz.
 
 ## Mevcut özellikler
 
 | Alan | Neler yapabilirsiniz? |
 | --- | --- |
 | Başlangıç | Herkese açık ana sayfadan özellikleri inceleyebilir, kayıt olabilir veya giriş yapabilirsiniz. |
-| Görev Listesi | Görev oluşturabilir, açabilir, düzenleyebilir ve silebilirsiniz. Kalıcı WF kodu, başlık veya açıklamayla arama yapabilir; durum, öncelik, sıralama ve sayfalama kullanabilirsiniz. |
+| Projelerim | Ad, açıklama, benzersiz kod, renk ve simgeyle proje oluşturabilir ve düzenleyebilirsiniz. Proje ayrıntılarında ilerlemeyi ve durum sayaçlarını görebilir, projeyi arşivleyebilir ve yeniden etkinleştirebilirsiniz. |
+| Görev Listesi | Sol menüden tüm etkin projelerin görevlerini veya tek projenin görevlerini açabilirsiniz. Görev kodu, başlık veya açıklamayla arama yapabilir, durum, öncelik, sıralama ve sayfalama kullanabilirsiniz. |
 | Kanban | **Yapılacak**, **Devam ediyor** ve **Tamamlandı** sütunlarından görev açabilir ve kart taşıyabilirsiniz. Sürükle-bırak ve durum seçicisi PostgreSQL'e kaydeder; başarısız istekte kart eski sütununa döner. |
 | Takvim | Teslim tarihlerini pazartesi başlayan **Gün**, **Hafta** ve **Ay** görünümlerinde inceleyebilirsiniz. Yoğun günlerde ek görevler açılabilir. Tarihsiz görevler ayrı listelenir. |
 | Profil ve ayarlar | Görünen ad ve Hakkımda alanını düzenleyebilir, profil fotoğrafı yükleyebilir, değiştirebilir veya kaldırabilirsiniz. Profilde kayıtlıysa üyelik tarihi görünür. Hesap Ayarları'nda parola ve tema değiştirilebilir. |
 
 Arayüz Türkçedir, açık ve koyu temayı destekler ve mobil ekranlara uyarlanır. Takvim İstanbul yerel günlerini kullanır; teslim tarihleri PostgreSQL'de UTC olarak saklanır.
+
+Her görev bir projeye bağlıdır. Yeni görevde bir proje seçebilir veya varsayılan projeyi kullanabilirsiniz. Proje oluşturulurken görev kodu öneki belirlenir. Örneğin `BP` projesi `BP-001` ile başlar. Sonradan proje kodunu düzenlediğinizde görev öneki ve mevcut görev kodları korunur. Arşivlenen projelerin görevlerini Projelerim ekranından okuyabilirsiniz. Görev eklemek, düzenlemek, silmek veya durum değiştirmek için projeyi yeniden etkinleştirin.
 
 ## Teknolojiler ve mimari
 
@@ -26,14 +29,14 @@ Arayüz Türkçedir, açık ve koyu temayı destekler ve mobil ekranlara uyarlan
 | --- | --- |
 | Controllers | HTTP rotaları, yetki kontrolü ve ekran akışları |
 | Views ve ViewModels | Razor arayüzü, form alanları, doğrulama ve kullanıcı geri bildirimi |
-| Services | Kullanıcıya özel görev sorguları, işlem kuralları ve profil fotoğrafı işleme |
-| Models, Data ve Migrations | Identity modeli, görev eşlemeleri, PostgreSQL erişimi ve sürümlenmiş şema |
+| Services | Proje sahipliğini, görev kapsamını, görev kodu üretimini ve profil fotoğrafı işlemeyi yönetir. |
+| Models, Data ve Migrations | Identity kullanıcılarını, proje-görev ilişkilerini, üyelik ve görev atama alanlarını PostgreSQL'e eşler. |
 
 ### Identity ve görev erişimi
 
 ASP.NET Core Identity parolaları hash olarak saklar ve HTTPS üzerinden güvenli oturum çerezi kullanır. Girişte deneme sınırlaması uygulanır. Durum değiştirme, profil güncelleme, fotoğraf işlemleri ve çıkış gibi yazma istekleri CSRF korumalıdır.
 
-Görev erişimi sunucuda oturum sahibine göre belirlenir. Liste, Kanban, Takvim ve doğrudan görev bağlantıları aynı sahiplik sınırını kullanır. Eski görevlere otomatik sahip atanmaz. Fotoğraf erişimi de hesap sahibine özeldir. JPEG veya PNG yüklemeleri 2 MiB ve her boyutta 2048 piksel ile sınırlandırılır. Doğrulanan görüntü yeniden kodlanıp PostgreSQL'de saklanır.
+Sunucu, proje ve görev erişimini oturum sahibine göre doğrular. Liste, Kanban, Takvim, sayaçlar ve doğrudan bağlantılar aynı kurala tabidir. Fotoğraf erişimi de hesap sahibine özeldir. JPEG veya PNG yüklemeleri 2 MiB ve her boyutta 2048 piksel ile sınırlandırılır. Doğrulanan görüntü yeniden kodlanıp PostgreSQL'de saklanır.
 
 ## Yerel kurulum
 
@@ -64,7 +67,9 @@ dotnet ef migrations list --project WorkFlow.Mvc.csproj
 dotnet ef migrations script --idempotent --project WorkFlow.Mvc.csproj
 ~~~
 
-Yeni ve boş bir yerel veritabanını hazırlamak için **dotnet ef database update --project WorkFlow.Mvc.csproj** komutunu kullanabilirsiniz. Mevcut veri içeren bir veritabanında önce tam yedek alın, geri yüklemeyi ayrı bir kopyada doğrulayın ve migration'ı o kopyada deneyin. Identity şemasını eklemek ve eski görevleri hesaplara bağlamak ayrı işlemlerdir. [Geçiş planı](Docs/AuthenticationRollout.md) ayrıntıları açıklar.
+Yeni ve boş bir yerel veritabanını hazırlamak için **dotnet ef database update --project WorkFlow.Mvc.csproj** komutunu kullanabilirsiniz. Mevcut veri içeren bir veritabanında önce tam yedek alın, geri yüklemeyi ayrı bir kopyada doğrulayın ve migration'ı o kopyada deneyin.
+
+Çoklu proje migration'ı mevcut görevleri sahiplerinin varsayılan projesine bağlar. Görev kimlikleri, `WF` kodları, sahipler, tarihler ve içerik korunur. Sahibi bulunmayan eski kayıtlar, kullanıcılara kapalı arşiv projesinde saklanır. Migration uygulandıktan sonra Rider Run, mevcut **ConnectionStrings:WorkFlowDb** ayarıyla **workflow_db** üzerinde çalışır. İzole test bağlantısı ayrıca yapılandırılır.
 
 ## Test ve sunum
 
@@ -80,7 +85,7 @@ Geliştirme verilerinden ayrı bir sunum hazırlamak için [izole HTTPS demo reh
 
 ## Sonraki geliştirme başlıkları
 
-- Birden çok proje, ekip üyeliği ve görev atama
+- Ekip üyeliği, proje rolleri ve görev atama ekranları
 - Görev yorumları ve değişiklik geçmişi
 - E-posta doğrulama, parola sıfırlama ve çok faktörlü kimlik doğrulama
 

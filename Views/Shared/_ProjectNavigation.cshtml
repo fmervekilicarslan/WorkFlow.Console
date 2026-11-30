@@ -1,0 +1,6 @@
+@model IEnumerable<WorkFlow.Mvc.Models.Project>
+@{ var selected = ViewData["SelectedProject"] as WorkFlow.Mvc.Models.Project; }
+<details class="pen-project-navigation">
+    <summary aria-label="Proje seçimi">@(selected?.Name ?? "Tüm görevler")</summary>
+    <div class="pen-project-navigation-list"><a asp-controller="Tasks" asp-action="Index" aria-current="@(selected is null ? "true" : null)">Tüm görevler</a>@foreach (var project in Model.Where(project => !project.IsArchived || project.Id == selected?.Id)) { <a asp-controller="Tasks" asp-action="Index" asp-route-projectId="@project.Id" aria-current="@(selected?.Id == project.Id ? "true" : null)"><span class="pen-project-dot" style="--project-color:@project.Color" aria-hidden="true"></span>@project.Name@(project.IsArchived ? " (Arşiv)" : "")</a> }</div>
+</details>

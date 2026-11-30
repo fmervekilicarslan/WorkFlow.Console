@@ -18,23 +18,50 @@ public class TaskService : ITaskService
         _currentUser = currentUser;
     }
 
-    private IQueryable<TaskItem> OwnedTasks(bool tracking = false)
+    private IQueryable<TaskItem> OwnedTasks(bool tracking = false, Guid? projectId = null, bool includeArchived = false)
     {
         var userId = _currentUser?.UserId;
         var query = tracking ? _dbContext.Tasks : _dbContext.Tasks.AsNoTracking();
-        return query.Where(task => userId != null && task.OwnerId == userId);
+        return query.Include(task => task.Project).Where(task => userId != null && task.OwnerId == userId &&
+            task.Project != null && task.Project.OwnerId == userId &&
+            (projectId.HasValue ? task.ProjectId == projectId.Value : includeArchived || !task.Project.IsArchived));
     }
 
-    public void GorevEkle(TaskItem yeniGorev)
+    public void GorevEkle(TaskItem yeniGorev, Guid? projectId = null)
     {
         AlanlariDogrula(yeniGorev.Title, yeniGorev.Description, yeniGorev.Priority, yeniGorev.Status, yeniGorev.DueDate);
         var userId = _currentUser?.UserId;
         if (string.IsNullOrWhiteSpace(userId)) throw new UnauthorizedAccessException("Oturum açmanız gerekiyor.");
+        var projectService = new ProjectService(_dbContext, _currentUser!);
+        var project = projectId.HasValue ? projectService.GetProject(projectId.Value) : projectService.GetOrCreateDefault();
+        if (project is null) throw new GecersizGorevException("Proje bulunamadı.");
+        using var transaction = _dbContext.Database.BeginTransaction();
+        project = LockProject(project.Id);
         yeniGorev.AssignOwner(userId);
+        yeniGorev.ProjectId = project.Id;
+        yeniGorev.Project = project;
+        yeniGorev.TaskCodePrefix = project.TaskCodePrefix;
+        if (!project.IsDefault)
+        {
+            yeniGorev.AssignProjectCode(project.NextTaskNumber, project.TaskCodePrefix);
+            project.NextTaskNumber = checked(project.NextTaskNumber + 1);
+        }
         yeniGorev.Title = yeniGorev.Title.Trim();
         yeniGorev.Description = yeniGorev.Description?.Trim() ?? string.Empty;
         _dbContext.Tasks.Add(yeniGorev);
         _dbContext.SaveChanges();
+        transaction.Commit();
+    }
+
+    private Project LockProject(Guid projectId)
+    {
+        var userId = _currentUser?.UserId;
+        var project = _dbContext.Projects.FromSqlInterpolated($"SELECT * FROM \"Projects\" WHERE \"Id\"={projectId} AND \"OwnerId\"={userId} FOR UPDATE")
+            .AsEnumerable().SingleOrDefault();
+        if (project is null) throw new GecersizGorevException("Proje bulunamadı.");
+        _dbContext.Entry(project).Reload();
+        if (project.IsArchived) throw new GecersizGorevException("Görev değiştirmek için projeyi arşivden çıkarın veya aktif bir proje seçin.");
+        return project;
     }
 
     private static void AlanlariDogrula(string title, string? description, Priority priority, Status status, DateTime? dueDate)
@@ -54,30 +81,34 @@ public class TaskService : ITaskService
             throw new GecersizGorevException("1900 ile 9998 yılları arasında bir tarih seçin.");
     }
 
-    public TaskItem? GorevGetir(Guid id) => OwnedTasks().SingleOrDefault(task => task.Id == id);
+    public TaskItem? GorevGetir(Guid id) => OwnedTasks(includeArchived: true).SingleOrDefault(task => task.Id == id);
 
     public bool GorevGuncelle(Guid id, string title, string? description, Priority priority, Status status, DateTime? dueDate)
     {
         AlanlariDogrula(title, description, priority, status, dueDate);
-        var task = OwnedTasks(true).SingleOrDefault(task => task.Id == id);
+        using var transaction = _dbContext.Database.BeginTransaction();
+        var task = OwnedTasks(true, includeArchived: true).SingleOrDefault(task => task.Id == id);
         if (task is null) return false;
+        LockProject(task.ProjectId);
+        _dbContext.Entry(task).Reload();
+        if (_dbContext.Entry(task).State == EntityState.Detached) return false;
         task.Title = title.Trim();
         task.Description = description?.Trim() ?? string.Empty;
         task.Priority = priority;
         task.Status = status;
         task.DueDate = dueDate;
-        try { _dbContext.SaveChanges(); }
+        try { _dbContext.SaveChanges(); transaction.Commit(); }
         catch (DbUpdateConcurrencyException) { return false; }
         return true;
     }
 
     public TaskPage SayfaliGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
-        TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10)
+        TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10, Guid? projectId = null)
     {
         if (page < 1 || pageSize is < 5 or > 50 || !Enum.IsDefined(sort) ||
             (status.HasValue && !Enum.IsDefined(status.Value)) || (priority.HasValue && !Enum.IsDefined(priority.Value)))
             throw new GecersizGorevException("Listeleme seçeneklerini kontrol edin.");
-        var query = ListeSorgusu(search, status, priority);
+        var query = ListeSorgusu(search, status, priority, projectId);
         var count = query.Count();
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(count / (double)pageSize)));
         IOrderedQueryable<TaskItem> ordered = sort switch
@@ -95,14 +126,20 @@ public class TaskService : ITaskService
 
     public void GorevSil(Guid gorevId)
     {
-        TaskItem? gorev = OwnedTasks(true).SingleOrDefault(task => task.Id == gorevId);
+        using var transaction = _dbContext.Database.BeginTransaction();
+        TaskItem? gorev = OwnedTasks(true, includeArchived: true).SingleOrDefault(task => task.Id == gorevId);
         if (gorev is null)
         {
             throw new GecersizGorevException("Silinecek görev bulunamadı.");
         }
 
+        LockProject(gorev.ProjectId);
+        _dbContext.Entry(gorev).Reload();
+        if (_dbContext.Entry(gorev).State == EntityState.Detached)
+            throw new GecersizGorevException("Silinecek görev bulunamadı.");
         _dbContext.Tasks.Remove(gorev);
         _dbContext.SaveChanges();
+        transaction.Commit();
     }
 
     public void GorevDurumunuGuncelle(Guid gorevId, Status yeniDurum)
@@ -112,35 +149,43 @@ public class TaskService : ITaskService
             throw new GecersizGorevException("Geçersiz görev durumu.");
         }
 
-        TaskItem? gorev = OwnedTasks(true).SingleOrDefault(task => task.Id == gorevId);
+        using var transaction = _dbContext.Database.BeginTransaction();
+        TaskItem? gorev = OwnedTasks(true, includeArchived: true).SingleOrDefault(task => task.Id == gorevId);
         if (gorev is null)
         {
             throw new GecersizGorevException("Güncellenecek görev bulunamadı.");
         }
 
+        LockProject(gorev.ProjectId);
+        _dbContext.Entry(gorev).Reload();
+        if (_dbContext.Entry(gorev).State == EntityState.Detached)
+            throw new GecersizGorevException("Güncellenecek görev bulunamadı.");
         gorev.Status = yeniDurum;
         _dbContext.SaveChanges();
+        transaction.Commit();
     }
 
-    public List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null)
+    public List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null)
     {
-        return ListeSorgusu(search, status, priority).ToList();
+        return ListeSorgusu(search, status, priority, projectId).ToList();
     }
 
-    public IQueryable<TaskItem> ListeSorgusu(string? search = null, Status? status = null, Priority? priority = null)
+    public IQueryable<TaskItem> ListeSorgusu(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null)
     {
-        var query = OwnedTasks();
+        var query = OwnedTasks(projectId: projectId);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
             var codeNumber = 0L;
-            var isCodeSearch = term.StartsWith("WF-", StringComparison.OrdinalIgnoreCase) &&
-                long.TryParse(term.AsSpan(3), System.Globalization.NumberStyles.None,
+            var separator = term.LastIndexOf('-');
+            var codePrefix = separator > 0 ? term[..separator].ToUpperInvariant() : string.Empty;
+            var isCodeSearch = separator > 0 &&
+                long.TryParse(term.AsSpan(separator + 1), System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out codeNumber) && codeNumber > 0;
             var pattern = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
             query = query.Where(task => EF.Functions.ILike(task.Title, pattern, "\\") ||
                 EF.Functions.ILike(task.Description, pattern, "\\") ||
-                (isCodeSearch && task.CodeNumber == codeNumber));
+                (isCodeSearch && task.CodeNumber == codeNumber && task.TaskCodePrefix == codePrefix));
         }
         if (status.HasValue) query = query.Where(task => task.Status == status.Value);
         if (priority.HasValue) query = query.Where(task => task.Priority == priority.Value);
@@ -149,26 +194,26 @@ public class TaskService : ITaskService
     }
 
     public List<TaskItem> TakvimGorevleriniGetir(DateTime startUtc, DateTime endUtc,
-        string? search = null, Status? status = null, Priority? priority = null)
+        string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null)
     {
         TakvimFiltreleriniDogrula(search, status, priority);
         if (startUtc.Kind != DateTimeKind.Utc || endUtc.Kind != DateTimeKind.Utc || startUtc >= endUtc)
             throw new GecersizGorevException("Geçerli bir UTC tarih aralığı seçin.");
 
-        return ListeSorgusu(search, status, priority)
+        return ListeSorgusu(search, status, priority, projectId)
             .Where(task => task.DueDate.HasValue && task.DueDate.Value >= startUtc && task.DueDate.Value < endUtc)
             .OrderBy(task => task.DueDate).ThenBy(task => task.CreatedDate).ThenBy(task => task.Id)
             .ToList();
     }
 
     public TaskPage TarihsizGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
-        int page = 1, int pageSize = 10)
+        int page = 1, int pageSize = 10, Guid? projectId = null)
     {
         TakvimFiltreleriniDogrula(search, status, priority);
         if (page < 1 || pageSize is < 5 or > 50)
             throw new GecersizGorevException("Tarihsiz görev sayfalama seçeneklerini kontrol edin.");
 
-        var query = ListeSorgusu(search, status, priority).Where(task => task.DueDate == null);
+        var query = ListeSorgusu(search, status, priority, projectId).Where(task => task.DueDate == null);
         var count = query.Count();
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(count / (double)pageSize)));
         return new TaskPage
@@ -185,7 +230,7 @@ public class TaskService : ITaskService
             throw new GecersizGorevException("Takvim filtrelerini kontrol edin.");
     }
 
-    public TaskSummary OzetGetir() => OwnedTasks().GroupBy(task => 1)
+    public TaskSummary OzetGetir(Guid? projectId = null) => OwnedTasks(projectId: projectId).GroupBy(task => 1)
         .Select(group => new TaskSummary
         {
             Total = group.Count(),

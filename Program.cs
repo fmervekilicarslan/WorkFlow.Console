@@ -61,8 +61,7 @@ builder.Services.AddAntiforgery(options =>
     options.Cookie.SameSite = SameSiteMode.Strict;
 });
 
-// Proje adı yalnızca arayüzde gösterilir; görevler veritabanında saklanır.
-builder.Services.AddSingleton(new Project("Staj Görevlerim"));
+builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ITaskService, TaskService>();
 
 var app = builder.Build();

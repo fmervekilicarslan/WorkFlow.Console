@@ -31,10 +31,17 @@ internal sealed class TestAccount : IAsyncDisposable, ICurrentUser
         using var db = open(); db.Users.Add(user); await db.SaveChangesAsync();
         return account;
     }
+    public static async Task CleanupProjects(WorkFlowDbContext db, string[] userIds)
+    {
+        var projectIds = db.Projects.Where(p => p.OwnerId != null && userIds.Contains(p.OwnerId)).Select(p => p.Id);
+        await db.ProjectMembers.Where(m => userIds.Contains(m.UserId) || projectIds.Contains(m.ProjectId)).ExecuteDeleteAsync();
+        await db.Projects.Where(p => projectIds.Contains(p.Id)).ExecuteDeleteAsync();
+    }
     public async ValueTask DisposeAsync()
     {
         using var db = open();
         if (await db.Tasks.AnyAsync(t => t.OwnerId == UserId)) throw new InvalidOperationException("Owned task fixtures must be cleaned before their test account.");
+        await CleanupProjects(db, [UserId]);
         await db.Users.Where(u => u.Id == UserId && u.Email == Email).ExecuteDeleteAsync();
     }
 }

@@ -24,7 +24,7 @@ internal static class Stage2Checks
         using var initial = Open();
         var before = JsonSerializer.Serialize(await initial.Tasks.AsNoTracking().OrderBy(t => t.Id).ToListAsync());
         var migrations = (await initial.Database.GetAppliedMigrationsAsync()).ToArray();
-        Check(migrations.Length == 5 && migrations.SequenceEqual(initial.Database.GetMigrations()), "Existing original, Identity and profile migrations applied with no pending schema changes");
+        Check(migrations.Length == 6 && migrations.SequenceEqual(initial.Database.GetMigrations()), "Original, Identity, profile and project migrations applied with no pending schema changes");
         var marker = "STAGE2-" + Guid.NewGuid().ToString("N");
         try
         {
@@ -307,6 +307,7 @@ internal static class Stage2Checks
             Check(delete.StatusCode == HttpStatusCode.Redirect && delete.Headers.Location!.ToString().Contains("Filter.Page=2") && !await httpDb.Tasks.AnyAsync(t => t.Id == httpTask.Id), "HTTP deletion preserves list context and removes only test task");
             count += await CalendarChecks.Run(client, Open, account, host, session);
             count += await AuthenticationChecks.Run(host, Open);
+            count += await MultiProjectChecks.Run(host, Open);
         }
         finally
         {
