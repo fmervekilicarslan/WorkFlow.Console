@@ -23,7 +23,7 @@ internal static class DatabaseChecks
         }
         using var baselineDb = Open();
         var applied = (await baselineDb.Database.GetAppliedMigrationsAsync()).ToArray();
-        Check(applied.Length == 7 && applied[^1] == "20261130084536_UseShortDefaultProjectCodes" && applied.SequenceEqual(baselineDb.Database.GetMigrations()), "All original, Identity, profile and project code migrations applied in order with no pending schema changes");
+        Check(applied.Contains("20261130084536_UseShortDefaultProjectCodes") && applied.SequenceEqual(baselineDb.Database.GetMigrations()), "All original, Identity, profile, project and collaboration migrations applied in order with no pending schema changes");
         var original = await baselineDb.Tasks.AsNoTracking().OrderBy(t => t.Id).ToListAsync();
         var originalJson = JsonSerializer.Serialize(original);
         var owned = new ConcurrentDictionary<Guid, byte>();

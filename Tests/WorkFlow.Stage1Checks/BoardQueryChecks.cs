@@ -76,7 +76,9 @@ internal static class BoardQueryChecks
             var controller = new TasksController(new TaskService(db, new TestCurrentUser(target.OwnerId)), new ProjectService(db, new TestCurrentUser(target.OwnerId)));
             var result = (ViewResult)controller.Index(new TaskFilterViewModel { Search = marker }, view);
             var model = (TaskListViewModel)result.Model!;
-            Check(commands.Sql.Count == (view == "board" ? 2 : 3), view + " executes expected SQL command count");
+            Check(commands.Sql.Count == (view == "board" ? 3 : 4), view + " executes bounded SQL command count with batched display users");
+            Check(commands.Sql.Count(sql => sql.Contains("FROM \"AspNetUsers\"")) == 1,
+                view + " loads all creator and assignee display users in one query");
             Check(!db.ChangeTracker.Entries<TaskItem>().Any(), view + " reads tasks without tracking");
             Check(model.ViewMode == view && model.Tasks.Count == (view == "board" ? owned.Count : 10), view + " model contains correct active-view task set");
             if (view == "board") Check(!commands.Sql[0].Contains("LIMIT") && !commands.Sql[0].Contains("OFFSET"), "board task SQL has no pagination");

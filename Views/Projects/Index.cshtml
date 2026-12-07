@@ -1,5 +1,5 @@
 @model ProjectIndexViewModel
-@{ ViewData["Title"] = "Projelerim"; ViewData["PenPage"] = "projects"; }
+@{ ViewData["Title"] = "Projelerim"; ViewData["PenPage"] = "projects"; string IconName(string icon) => icon switch { "folder" => "Klasör", "briefcase" => "Çanta", "code" => "Kod", "star" => "Yıldız", "rocket" => "Roket", "book" => "Kitap", "users" => "Ekip", "chart" => "Grafik", "globe" => "Dünya", "heart" => "Kalp", "lightbulb" => "Fikir", "shield" => "Kalkan", _ => "Proje" }; }
 <div class="pen-mobile-context">Projelerim</div>
 <div class="pen-heading"><div><p class="pen-eyebrow">ÇALIŞMA ALANI</p><h1>Projelerim</h1><p>Projelerini ve çalışmalarını bir arada yönet.</p></div><a class="pen-button pen-primary" asp-action="Create"><partial name="_PenIcon" model='"plus"' />Yeni proje</a></div>
 <partial name="_PenFeedback" />
@@ -11,7 +11,7 @@
         @if (projects.Count == 0) { <p class="pen-project-empty">@(archived ? "Arşivlenmiş proje yok." : "Henüz aktif proje yok.")</p> }
         else { <div class="pen-project-grid">@foreach (var project in projects) {
             <a class="pen-project-card" asp-action="Details" asp-route-id="@project.Id">
-                <span class="pen-project-mark" style="--project-color:@project.Color" aria-hidden="true"><partial name="_PenIcon" model="project.Icon" /></span>
+                <span class="pen-project-mark" style="--project-color:@project.Color" aria-hidden="true" title="@project.Name · @IconName(project.Icon)"><partial name="_PenIcon" model="project.Icon" /></span>
                 <span class="pen-project-card-body"><strong>@project.Name</strong><span class="pen-project-code">@project.Code @(project.IsDefault ? "· Varsayılan" : "")</span><span class="pen-project-description">@(string.IsNullOrWhiteSpace(project.Description) ? "Açıklama eklenmemiş." : project.Description)</span></span>
                 <span class="pen-project-arrow" aria-hidden="true">→</span>
             </a>

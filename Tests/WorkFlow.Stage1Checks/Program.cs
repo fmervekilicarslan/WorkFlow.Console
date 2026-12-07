@@ -17,6 +17,7 @@ if (args.Length > 0)
         {
             case "--stage2": await Stage2Checks.Run(); break;
             case "--calendar-focused": await CalendarFocusedChecks.Run(); break;
+            case "--collaboration-focused": await CollaborationChecks.RunFocused(); break;
             case "--authentication":
                 var authenticationConnection = await TestDatabase.VerifiedConnection();
                 WorkFlowDbContext OpenAuthenticationDatabase() => new(new DbContextOptionsBuilder<WorkFlowDbContext>()
@@ -89,3 +90,4 @@ Check(task.Code == "WF-1001" && task.Id != Guid.Empty, "Code grows beyond three 
 Console.WriteLine($"{checks} checks passed. Database was not contacted.");
 IsolationChecks.Run();
 CalendarDateChecks.Run();
+CollaborationPolicyChecks.Run();

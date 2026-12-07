@@ -181,3 +181,34 @@ Servis kontrolleri iki hesapta bağımsız `WF` varsayılan projelerini, aynı h
 Chrome kontrolleri hazır renk paleti, özel HEX alanı, canlı renk ve ikon önizlemesi, altı SVG ikon seçeneği, gerçek ok tuşuyla radio seçimi, normal oluşturma ve düzenleme gönderimi, JavaScript kapalı renk ve ikon gönderimi, dört proje sekmesinin seçili durumu ve kapsamı, ilerleme çubuğu ile aktif ve arşivlenmiş projelerin ayrı gezinmesini doğrular. 1440/768/390/320 px ve iki tema kapsamı korunur. 1440×900 ekranda palet ve canlı önizlemenin tamamının kaydırmadan aynı anda görünmesi iki temada ayrıca denetlenir. Görsel inceleme için test hesabına ait form ve genel bakış ekran görüntüleri Git dışındaki `.local-checkpoints/project-polish-*.png` dosyalarına kaydedilir.
 
 Bu bölüm yeni kontrol kapsamını tanımlar. Yukarıdaki 972 kontrol sonucu önceki çoklu proje sürümünün kanıtıdır. Yeni koşunun sonucu ayrıca kaydedilir.
+
+## V2.1 ve V2.2 işbirliği kontrolleri
+
+`CollaborationPolicyChecks` veritabanına bağlanmadan Owner, Admin, Member, Viewer ve erişimsiz kullanıcı için görüntüleme, görev oluşturma, düzenleme, silme, atama, üye yönetimi ve arşivleme kararlarını doğrular. Atanan kişi, oluşturan kişi ve atanmamış filtrelerinin PostgreSQL sorgusuna çevrilmesi ile tek bekleyen davet için benzersiz kısmi indeks de denetlenir.
+
+`CollaborationChecks` beş gerçek Identity hesabıyla özel proje sınırlarını, bekleyen/kabul/reddedilen/iptal edilen davetleri, normalize e-postayı, tekrar ve eşzamanlı davet engelini, Owner korumasını, Admin rol sınırlarını ve Member görev işlemlerini çalıştırır. Oluşturan kişi ile tek nullable sorumlu ayrı tutulur. Kullanıcılar kendi erişim kapsamlarında ortak Liste/Pano/Takvim ekranlarını açar. Görevlerim için Bana Atananlar, Oluşturduklarım ve Tüm Görevler ile proje ve sorumlu filtreleri doğrulanır. Aynı kullanıcıya iki projede atama yapılır. Üye çıkarma ve atama eşzamanlı çalışırken çıkarılan projedeki atama temizlenir, görev ve diğer projedeki sorumluluk korunur.
+
+Normal HTTPS form gönderimleri davet kabul/reddetme/iptal, üye çıkarma ve görev atamasını kapsar. Bütün yeni yazma uçlarında eksik CSRF reddi ve Viewer/ilgisiz kullanıcı için sahte yetkili istekler test edilir. Fixture temizliği yalnız koşunun kullanıcı ve proje kimlikleri ile işaretlenmiş görevlerini kapsar. Özgün görevler, projeler, üyelikler ve davet geçmişi koşu sonrasında karşılaştırılır.
+
+Odaklı tekrar için önce Release uygulama/test çıktısını derleyin, ardından hazır izole veritabanını kullanın.
+
+```powershell
+dotnet build Tests/WorkFlow.Stage1Checks/WorkFlow.Stage1Checks.csproj -c Release --no-restore
+.\Tests\Run-IsolatedChecks.ps1 -ExistingOnly -CollaborationFocused
+```
+
+Yeni migration için bu oturumda açık kullanıcı yetkisi verildiyse hazırlık ve odaklı kontroller aynı seri çalışmada yürütülebilir.
+
+```powershell
+.\Tests\Run-IsolatedChecks.ps1 -ExistingOnly -ApplyAuthorizedTestMigrations -CollaborationFocused
+```
+
+Hazırlık yalnız `20261130084536_UseShortDefaultProjectCodes` sonrasında tek bekleyen `AddProjectCollaboration` geçişini kabul eder. Eski sahibin eksik veya yanlış Member rolündeki üyeliği Owner olur. Mevcut Viewer üyeliği, görevlerin tüm alanları, sahipsiz tarihsel kayıtlar, kullanıcılar, proje alanları ve WF sequence karşılaştırılır. Bekleyen migration yoksa hazırlık fixture yazmaz. Bu yol ana `workflow_db` üzerinde çalışmaz.
+
+Tam regresyon için `WORKFLOW_BROWSER_CHECKS=1` ile normal `Run-IsolatedChecks.ps1 -ExistingOnly` kullanılır. `CollaborationBrowserChecks.ps1`, gerçek Chrome ve oturum çereziyle üye yönetimi, uygulama içi davet ekranı, aramalı sorumlu seçimi, Kendime Ata/Atamayı Kaldır, üç Görevlerim sekmesi ve JavaScript kapalı form semantiğini kontrol eder. Açık/koyu tema ve 1440/768/390/320 px genişlikler masaüstü viewport emülasyonuyla taranır. Fiziksel mobil cihaz ve ekran okuyucu dinleme testleri bu kapsama dahil değildir.
+
+7 Aralık 2026 son tam regresyonu **1416/1416 başarılıdır**. Bu toplam **104 bağlantısız** (24 model/SQL, 14 izolasyon, 31 takvim tarih/koruma ve 35 merkezi işbirliği izin kontrolü), **16 PostgreSQL** ve **1296 Stage 2** kontrolünden oluşur. Stage 2 içindeki gerçek Chrome grupları Kanban/Liste **98**, Takvim **128**, Identity **82**, Proje **156** ve İşbirliği **89** kontroldür. Odaklı işbirliği koşusu ayrıca **238/238**, ilk izole migration provası **14/14** geçti. Bu iki ayrı koşu tam regresyon toplamına eklenmez. Release uygulama ve test derlemeleri sıfır hata ve uyarıyla tamamlandı.
+
+Toplu isim/avatar yüklemesinin sorgu sınırları da doğrulandı. On görevden büyük veri kümesinde sahip oturumuyla Pano tam üç ve Liste tam dört SQL komutu kullanır. Her görünümde kullanıcılar tek sorguda yüklenir. Takvim tarihli aralık ve tarihsiz sayfa için toplam beş SQL komutu kullanır ve her sonuç kümesinin kullanıcıları tek sorguda alınır. UTC sınırları, tarihsiz görev sayfalaması, Pano sorgusunda LIMIT/OFFSET olmaması ve görev sonuçlarının izlenmeden okunması korunur.
+
+Son koşuda tüm özgün görevler ve kalıcı kodlar, proje/üyelik/davet fixture snapshot'ları, migration geçmişi ve ana `workflow_db` salt okunur fingerprint'i aynı kaldı. Test veritabanı ve rol korundu. Son kanıtlar Git dışındaki `.local-checkpoints/collaboration-offline-final.log`, `.local-checkpoints/collaboration-focused-final.log`, `.local-checkpoints/collaboration-regression-verified.log` dosyalarındadır. İlk migration koruma sonucu `.local-checkpoints/collaboration-focused.log` içinde kayıtlıdır. Ortak veritabanına yazan bütün komutları ana ajan sırayla yürüttü; QA ajanı test kaynaklarını hazırladı, bağlantısız kontrolleri çalıştırdı ve sonuç günlüklerini bağımsız inceledi.

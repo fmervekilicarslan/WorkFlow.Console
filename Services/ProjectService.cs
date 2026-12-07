@@ -10,14 +10,23 @@ namespace WorkFlow.Mvc.Services;
 
 public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IProjectService
 {
-    private IQueryable<Project> OwnedProjects() => db.Projects.Where(project =>
-        currentUser.UserId != null && project.OwnerId == currentUser.UserId);
+    private readonly ProjectAuthorization authorization = new(db, currentUser);
+    private IQueryable<Project> OwnedProjects() => authorization.AccessibleProjects();
 
-    public List<Project> GetProjects() => OwnedProjects().AsNoTracking()
-        .OrderBy(project => project.IsArchived).ThenByDescending(project => project.IsDefault)
-        .ThenBy(project => project.Name).ThenBy(project => project.Id).ToList();
+    public List<Project> GetProjects()
+    {
+        var projects = OwnedProjects().AsNoTracking().OrderBy(project => project.IsArchived)
+            .ThenByDescending(project => project.IsDefault).ThenBy(project => project.Name).ThenBy(project => project.Id).ToList();
+        authorization.PopulatePermissions(projects);
+        return projects;
+    }
 
-    public Project? GetProject(Guid id) => OwnedProjects().AsNoTracking().SingleOrDefault(project => project.Id == id);
+    public Project? GetProject(Guid id)
+    {
+        var project = OwnedProjects().AsNoTracking().SingleOrDefault(project => project.Id == id);
+        if (project is not null) authorization.Permissions(project);
+        return project;
+    }
 
     public Project Create(string name, string? description, string code, string color, string icon)
     {
@@ -46,7 +55,7 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
         using var transaction = db.Database.BeginTransaction();
         LockCodes();
         var project = LockOwned(id);
-        if (project is null) return false;
+        if (project is null || !project.Permissions.CanManageProject) return false;
         code = code.Trim().ToUpperInvariant();
         if (code == "WF")
         {
@@ -72,7 +81,7 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
     {
         using var transaction = db.Database.BeginTransaction();
         var project = LockOwned(id);
-        if (project is null) return false;
+        if (project is null || !project.Permissions.CanArchiveProject) return false;
         project.IsArchived = archived;
         db.SaveChanges();
         transaction.Commit();
@@ -85,7 +94,7 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
         using var transaction = db.Database.BeginTransaction();
         // Aynı kullanıcı için ilk projeyi eşzamanlı oluşturan istekler sırayla ilerler.
         db.Database.ExecuteSqlInterpolated($"SELECT pg_advisory_xact_lock(hashtextextended({userId}, 0))");
-        var project = OwnedProjects().SingleOrDefault(item => item.IsDefault);
+        var project = db.Projects.SingleOrDefault(item => item.IsDefault && item.OwnerId == userId);
         if (project is null)
         {
             project = new Project("Görevlerim")
@@ -102,11 +111,8 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
 
     private Project? LockOwned(Guid id)
     {
-        var userId = RequireUser();
-        var project = db.Projects.FromSqlInterpolated($"SELECT * FROM \"Projects\" WHERE \"Id\"={id} AND \"OwnerId\"={userId} FOR UPDATE")
-            .AsEnumerable().SingleOrDefault();
-        if (project is not null) db.Entry(project).Reload();
-        return project;
+        RequireUser();
+        return authorization.Lock(id);
     }
 
     private string RequireUser() => string.IsNullOrWhiteSpace(currentUser.UserId)
@@ -120,7 +126,7 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
             code.Trim().Equals("WFLEGACY", StringComparison.OrdinalIgnoreCase))
             throw new GecersizGorevException("Proje kodu 2–32 harf veya rakam içermeli ve harfle başlamalıdır.");
         if (color is null || !Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$") ||
-            icon is not ("folder" or "briefcase" or "code" or "star" or "rocket" or "book"))
+            icon is not ("folder" or "briefcase" or "code" or "star" or "rocket" or "book" or "users" or "chart" or "globe" or "heart" or "lightbulb" or "shield"))
             throw new GecersizGorevException("Geçerli bir proje rengi ve simgesi seçin.");
     }
 

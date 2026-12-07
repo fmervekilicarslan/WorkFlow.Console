@@ -24,7 +24,7 @@ internal static class Stage2Checks
         using var initial = Open();
         var before = JsonSerializer.Serialize(await initial.Tasks.AsNoTracking().OrderBy(t => t.Id).ToListAsync());
         var migrations = (await initial.Database.GetAppliedMigrationsAsync()).ToArray();
-        Check(migrations.Length == 7 && migrations[^1] == "20261130084536_UseShortDefaultProjectCodes" && migrations.SequenceEqual(initial.Database.GetMigrations()), "Original, Identity, profile and project code migrations applied with no pending schema changes");
+        Check(migrations.Contains("20261130084536_UseShortDefaultProjectCodes") && migrations.SequenceEqual(initial.Database.GetMigrations()), "Original, Identity, profile, project and collaboration migrations applied with no pending schema changes");
         var marker = "STAGE2-" + Guid.NewGuid().ToString("N");
         try
         {
@@ -308,6 +308,7 @@ internal static class Stage2Checks
             count += await CalendarChecks.Run(client, Open, account, host, session);
             count += await AuthenticationChecks.Run(host, Open);
             count += await MultiProjectChecks.Run(host, Open);
+            count += await CollaborationChecks.Run(host, Open);
         }
         finally
         {

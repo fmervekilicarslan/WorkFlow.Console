@@ -7,7 +7,7 @@
         <p class="pen-detail-code">@task.Code</p>
         <h1 class="pen-detail-title">@task.Title</h1>
     </div>
-    @if (task.Project?.IsArchived != true) { <a class="pen-button pen-primary" asp-action="Edit" asp-route-id="@task.Id" asp-route-projectId="@Model.ProjectId"><partial name="_PenIcon" model='"edit"' />Görevi düzenle</a> }
+    @if (task.Project?.IsArchived != true && task.Permissions.CanEditTask) { <a class="pen-button pen-primary" asp-action="Edit" asp-route-id="@task.Id" asp-route-projectId="@Model.ProjectId"><partial name="_PenIcon" model='"edit"' />Görevi düzenle</a> }
 </div>
 <partial name="_PenFeedback" />
 <article class="pen-detail-card">
@@ -17,6 +17,8 @@
         <div><dt>Proje</dt><dd><a asp-controller="Projects" asp-action="Details" asp-route-id="@task.ProjectId">@task.Project?.Name</a></dd></div>
         <div><dt>Öncelik</dt><dd><span class="pen-priority priority-@task.Priority.ToString().ToLowerInvariant()">@(task.Priority == Priority.Normal ? "Medium" : task.Priority.ToString())</span></dd></div>
         <div><dt>Durum</dt><dd>@(task.Status == Status.Todo ? "Yapılacak" : task.Status == Status.InProgress ? "Devam ediyor" : "Tamamlandı")</dd></div>
+        <div><dt>Oluşturan</dt><dd>@(task.Creator?.DisplayName ?? task.Creator?.UserName ?? "Bilinmiyor")</dd></div>
+        <div><dt>Sorumlu</dt><dd><partial name="_TaskAssignee" model="task" /></dd></div>
         <div><dt>Oluşturulma (Türkiye saati)</dt><dd>@TimeZoneInfo.ConvertTimeFromUtc(task.CreatedDate, TaskDates.Istanbul).ToString("dd.MM.yyyy HH:mm")</dd></div>
         <div><dt>Son teslim tarihi</dt><dd>@(task.DueDate.HasValue ? TaskDates.LocalDate(task.DueDate.Value).ToString("dd.MM.yyyy") : "Belirlenmedi")</dd></div>
     </dl>

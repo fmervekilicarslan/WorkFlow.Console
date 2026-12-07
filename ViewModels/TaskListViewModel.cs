@@ -4,6 +4,8 @@ namespace WorkFlow.Mvc.ViewModels;
 
 public class TaskListViewModel
 {
+    public IReadOnlyList<ProjectUserViewModel> Assignees { get; init; } = [];
+    public string? MyTasksView { get; init; }
     public required string ProjectName { get; init; }
     public Project? Project { get; init; }
     public required List<TaskItem> Tasks { get; init; }

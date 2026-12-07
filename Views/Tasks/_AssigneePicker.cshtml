@@ -1,0 +1,20 @@
+@model TaskFormViewModel
+<div class="pen-field pen-assignee-picker" data-assignee-picker data-current-user="@Model.CurrentUserId" data-members-url="@Url.Action("Members", "Collaboration")">
+    <label asp-for="AssigneeId">Sorumlu</label>
+    <label for="assignee-search" class="pen-sr-only">Sorumlu ara</label>
+    <input id="assignee-search" type="search" placeholder="İsim ara" autocomplete="off" data-assignee-search hidden />
+    <select asp-for="AssigneeId" data-assignee-select aria-describedby="assignee-help assignee-error">
+        <option value="">Atanmamış</option>
+        @foreach (var user in Model.Assignees)
+        {
+            <option value="@user.UserId" data-search="@user.Name">@user.Name</option>
+        }
+    </select>
+    <div class="pen-assignee-actions">
+        <button type="button" class="pen-button pen-secondary" data-assign-self hidden>Kendime ata</button>
+        <button type="button" class="pen-button pen-secondary" data-clear-assignee hidden>Atamayı kaldır</button>
+    </div>
+    <small id="assignee-help">Yalnızca bu projenin üyeleri atanabilir.</small>
+    <span id="assignee-error" asp-validation-for="AssigneeId" class="pen-field-error"></span>
+    <span class="pen-field-error" data-assignee-load-error role="status" hidden>Proje üyeleri yüklenemedi. Tekrar denemek için projeyi yeniden seçin.</span>
+</div>

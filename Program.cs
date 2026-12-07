@@ -62,6 +62,7 @@ builder.Services.AddAntiforgery(options =>
 });
 
 builder.Services.AddScoped<IProjectService, ProjectService>();
+builder.Services.AddScoped<ICollaborationService, CollaborationService>();
 builder.Services.AddScoped<ITaskService, TaskService>();
 
 var app = builder.Build();

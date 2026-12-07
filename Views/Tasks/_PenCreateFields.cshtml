@@ -23,4 +23,5 @@
         <div class="pen-field"><label asp-for="Status">Durum <span aria-hidden="true">*</span></label><div class="pen-select-wrap"><partial name="_PenIcon" model='"circle"' /><select asp-for="Status" required aria-describedby="status-help status-error" aria-invalid="@(HasError("Status") ? "true" : "false")"><option value="0">Yapılacak</option><option value="1">Devam ediyor</option><option value="2">Tamamlandı</option></select></div><small id="status-help">Görevin mevcut aşamasını seç.</small><span id="status-error" asp-validation-for="Status" class="pen-field-error"></span></div>
     </div>
     <div class="pen-field"><div class="pen-label-row"><label asp-for="DueDate">Son teslim tarihi</label><span>İsteğe bağlı</span></div><input asp-for="DueDate" type="date" min="1900-01-01" max="9998-12-31" aria-describedby="due-help due-error" aria-invalid="@(HasError("DueDate") ? "true" : "false")" /><small id="due-help">Türkiye saatiyle seçilen günün sonuna kadar.</small><span id="due-error" asp-validation-for="DueDate" class="pen-field-error"></span></div>
+    <partial name="_AssigneePicker" model="Model" />
 </div>

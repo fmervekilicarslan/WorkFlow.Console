@@ -26,6 +26,27 @@
 .pen-sidebar-note p { margin: 0; font-size: 12px; line-height: 1.65; }
 .pen-sidebar > small { margin-top: 16px; color: var(--pen-text); font-size: 10px; }
 .pen-project-navigation { margin: 22px 0 12px; min-width: 0; }
+.pen-collaboration { display: grid; gap: 18px; }
+.pen-collaboration .pen-detail-card { min-width: 0; }
+.pen-collaboration .pen-detail-card p { color: var(--pen-text); }
+.pen-invite-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.pen-invite-form .pen-field { flex: 1 1 200px; }
+.pen-invite-form .pen-field:nth-of-type(2) { flex: 0 1 180px; }
+.pen-invite-form .pen-button { min-height: 44px; }
+.pen-member-list { display: grid; }
+.pen-member-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 0; border-top: 1px solid var(--pen-line); }
+.pen-member-avatar { flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: #eef0ff; color: var(--pen-purple); font-weight: 700; }
+.pen-member-avatar img, .pen-assignee-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.pen-member-identity { display: grid; flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.pen-member-identity span, .pen-member-role-label, .pen-invitation-status { color: var(--pen-text); font-size: 12px; }
+.pen-member-role { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pen-member-role select { min-height: 44px; max-width: 100%; border: 1px solid var(--pen-line); border-radius: 7px; padding: 8px; background: transparent; color: inherit; }
+.pen-assignee-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pen-assignee-actions .pen-button { min-height: 36px; }
+.pen-assignee { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--pen-text); font-size: 11px; }
+.pen-assignee-avatar { display: inline-grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: #eef0ff; color: var(--pen-purple); font-size: 10px; font-weight: 700; }
+html[data-theme="dark"] .pen-app :is(.pen-member-avatar,.pen-assignee-avatar) { background: #454173; color: #fff; }
+@media (max-width: 600px) { .pen-invite-form, .pen-member-row { align-items: stretch; } .pen-invite-form .pen-field, .pen-invite-form .pen-field:nth-of-type(2) { flex: 1 1 100%; } .pen-member-identity { flex-basis: calc(100% - 55px); } }
 .pen-project-navigation .pen-menu-label { margin: 0 0 6px; }
 .pen-project-nav-icon { color: var(--project-color); flex: 0 0 26px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--project-color) 15%, transparent); }
 .pen-project-nav-icon .pen-icon { width: 17px; height: 17px; }
@@ -43,6 +64,7 @@
 .pen-project-appearance fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pen-project-appearance legend { color: var(--pen-ink); font-weight: 600; margin-bottom: 10px; }
 .pen-project-palette, .pen-icon-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.pen-project-palette { display: grid; grid-template-columns: repeat(auto-fill, 34px); justify-content: start; align-items: center; }
 .pen-color-option { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: var(--swatch); color: white; cursor: pointer; }
 .pen-color-option .pen-icon { width: 16px; height: 16px; visibility: hidden; }
 .pen-color-option[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pen-app-ring, #8b83ed); border-color: white; }
@@ -50,6 +72,7 @@
 .pen-custom-color { margin-top: 12px; }
 .pen-custom-color input { max-width: 160px; }
 .pen-icon-option { cursor: pointer; position: relative; }
+.pen-icon-option:hover::after, .pen-icon-option:focus-within::after { content: attr(data-tooltip); position: absolute; z-index: 3; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); padding: 4px 7px; border-radius: 5px; background: #17233d; color: white; font-size: 11px; white-space: nowrap; pointer-events: none; }
 .pen-icon-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .pen-icon-option > span { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--pen-line); border-radius: 8px; color: var(--pen-text); }
 .pen-icon-option input:checked + span { border-color: var(--pen-purple); color: var(--pen-purple); background: #eef0ff; }

@@ -13,7 +13,8 @@
         <form asp-action="Create" method="post" novalidate>
             <input asp-for="ReturnView" type="hidden" />
             <input asp-for="ReturnProjectId" type="hidden" />
-            <div class="pen-field pen-project-select-field"><label asp-for="ProjectId">Proje</label><select asp-for="ProjectId" aria-describedby="project-error" aria-invalid="@(ViewData.ModelState[nameof(Model.ProjectId)]?.Errors.Count > 0 ? "true" : "false")"><option value="">Varsayılan proje</option>@foreach (var project in Model.Projects.Where(project => !project.IsArchived)) { <option value="@project.Id">@project.Name (@project.Code)</option> }</select><span id="project-error" asp-validation-for="ProjectId" class="pen-field-error"></span></div>
+            <div class="pen-field pen-project-select-field"><label asp-for="ProjectId">Proje</label><select asp-for="ProjectId" aria-describedby="project-error" aria-invalid="@(ViewData.ModelState[nameof(Model.ProjectId)]?.Errors.Count > 0 ? "true" : "false")"><option value="">Varsayılan proje</option>@foreach (var project in Model.Projects.Where(project => !project.IsArchived && project.Permissions.CanCreateTask)) { <option value="@project.Id">@project.Name (@project.Code)</option> }</select><span id="project-error" asp-validation-for="ProjectId" class="pen-field-error"></span></div>
+            <noscript><button class="pen-button pen-secondary" type="submit" formmethod="get" formaction="@Url.Action("Create", "Tasks")" formnovalidate>Proje üyelerini yükle</button></noscript>
             <partial name="_PenCreateFields" model="Model" />
             <div class="pen-form-actions"><a class="pen-button pen-secondary" asp-action="Index" asp-route-view="@Model.ReturnView" asp-route-projectId="@Model.ReturnProjectId">İptal</a><button class="pen-button pen-primary" type="submit"><partial name="_PenIcon" model='"check"' />Görevi Kaydet</button></div>
         </form>

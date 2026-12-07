@@ -8,16 +8,19 @@
     string StatusText(Status status) => status switch { Status.Todo => "Yapılacak", Status.InProgress => "Devam ediyor", _ => "Tamamlandı" };
     string PriorityText(Priority priority) => priority == Priority.Normal ? "Medium" : priority.ToString();
     bool isBoard = Model.ViewMode == "board";
-    string? ViewUrl(string view, int page, Status? status) => Url.Action("Index", new Microsoft.AspNetCore.Routing.RouteValueDictionary
+    var taskAction = Model.MyTasksView is null ? "Index" : "MyTasks";
+    string? ViewUrl(string view, int page, Status? status) => Url.Action(taskAction, new Microsoft.AspNetCore.Routing.RouteValueDictionary
     {
         ["view"] = view, ["projectId"] = Model.Project?.Id,
+        ["scope"] = Model.MyTasksView, ["Filter.AssigneeId"] = Model.Filter.AssigneeId,
         ["Filter.Search"] = Model.Filter.Search, ["Filter.Status"] = status,
         ["Filter.Priority"] = Model.Filter.Priority, ["Filter.Sort"] = Model.Filter.Sort,
         ["Filter.PageSize"] = Model.Filter.PageSize, ["Filter.Page"] = page
     });
     string? ListUrl(int page, Status? status) => ViewUrl("list", page, status);
-    string? ClearUrl() => Url.Action("Index", new Microsoft.AspNetCore.Routing.RouteValueDictionary
+    string? ClearUrl() => Url.Action(taskAction, new Microsoft.AspNetCore.Routing.RouteValueDictionary
     {
+        ["scope"] = Model.MyTasksView,
         ["view"] = Model.ViewMode, ["projectId"] = Model.Project?.Id, ["Filter.Status"] = isBoard ? Model.Filter.Status : null,
         ["Filter.Sort"] = isBoard ? Model.Filter.Sort : null, ["Filter.Page"] = isBoard ? Model.Filter.Page : null,
         ["Filter.PageSize"] = isBoard ? Model.Filter.PageSize : null
@@ -25,17 +28,20 @@
 }
 <div class="pen-mobile-context">Görevler <span>@Model.Summary.Total</span></div>
 <div class="pen-heading">
-    <div><p class="pen-eyebrow">@(Model.Project?.Name ?? "TÜM PROJELER")</p><h1>Her görev, bir adım ileri.</h1><p>Görevlerini tek bir yerden takip et ve güncel tut.</p></div>
-    @if (Model.Project?.IsArchived != true) { <a class="pen-button pen-primary" asp-action="Create" asp-route-projectId="@Model.Project?.Id"><partial name="_PenIcon" model='"plus"' />Yeni Görev</a> }
+    <div><p class="pen-eyebrow">@(Model.Project?.Name ?? "TÜM PROJELER")</p><h1>@(Model.MyTasksView is null ? "Her görev, bir adım ileri." : "Görevlerim")</h1><p>Görevlerini tek bir yerden takip et ve güncel tut.</p></div>
+    @if (Model.Project is null || (!Model.Project.IsArchived && Model.Project.Permissions.CanCreateTask)) { <a class="pen-button pen-primary" asp-action="Create" asp-route-projectId="@Model.Project?.Id"><partial name="_PenIcon" model='"plus"' />Yeni Görev</a> }
 </div>
+@if (Model.MyTasksView is not null) { <nav class="pen-project-tabs" data-my-tasks-tabs aria-label="Görevlerim görünümleri"><a asp-action="MyTasks" asp-route-scope="assigned" aria-current="@(Model.MyTasksView == "assigned" ? "page" : null)">Bana atananlar</a><a asp-action="MyTasks" asp-route-scope="created" aria-current="@(Model.MyTasksView == "created" ? "page" : null)">Oluşturduklarım</a><a asp-action="MyTasks" asp-route-scope="all" aria-current="@(Model.MyTasksView == "all" ? "page" : null)">Tüm görevler</a></nav> }
 @if (Model.Project is not null) { ViewData["ProjectTab"] = isBoard ? "board" : "list"; <partial name="_ProjectTabs" model="Model.Project" /> }
 <partial name="_PenFeedback" />
+@if (Model.MyTasksView is null) {
 <section class="pen-summary" aria-label="Tüm görevlerin özeti">
     <div><span class="pen-metric-icon total"><partial name="_PenIcon" model='"layers"' /></span><div><strong>@Model.Summary.Total</strong><span>Toplam görev</span></div></div>
     <div><span class="pen-metric-icon todo"><partial name="_PenIcon" model='"circle"' /></span><div><strong data-summary-status="0">@Model.Summary.Todo</strong><span>Yapılacak</span></div></div>
     <div><span class="pen-metric-icon progress"><partial name="_PenIcon" model='"progress"' /></span><div><strong data-summary-status="1">@Model.Summary.InProgress</strong><span>Devam ediyor</span></div></div>
     <div><span class="pen-metric-icon completed"><partial name="_PenIcon" model='"check-circle"' /></span><div><strong data-summary-status="2">@Model.Summary.Completed</strong><span>Tamamlandı</span></div></div>
 </section>
+}
 <section class="pen-task-panel" aria-label="Görevler" data-current-view="@Model.ViewMode">
     <div class="pen-table-toolbar">
         @if (!isBoard) {
@@ -45,7 +51,8 @@
             { <a href="@ListUrl(1,status)" class="@(Model.Filter.Status == status ? "active" : null)" aria-current="@(Model.Filter.Status == status ? "true" : null)">@StatusText(status)</a> }
         </nav>
         }
-        <form method="get" asp-action="Index" class="pen-search">
+        <form method="get" asp-action="@taskAction" class="pen-search">
+            <input type="hidden" name="scope" value="@Model.MyTasksView" /><input type="hidden" name="Filter.AssigneeId" value="@Model.Filter.AssigneeId" />
             <input type="hidden" name="projectId" value="@Model.Project?.Id" />
             <input type="hidden" name="view" value="@Model.ViewMode" />
             <input type="hidden" name="Filter.Status" value="@Model.Filter.Status" />
@@ -58,14 +65,16 @@
             <button type="submit" class="pen-icon-button" aria-label="Görevlerde ara"><partial name="_PenIcon" model='"search"' /></button>
         </form>
     </div>
-    <details class="pen-extra-filters" open="@(!ViewData.ModelState.IsValid || Model.Filter.Priority.HasValue || Model.Filter.Sort != TaskSort.Newest || Model.Filter.PageSize != 10)">
-        <summary>@(isBoard ? "Öncelik filtresi" : "Öncelik, sıralama ve sayfalama")</summary>
-        <form method="get" asp-action="Index">
+    <details class="pen-extra-filters" open="@(!ViewData.ModelState.IsValid || Model.Filter.Priority.HasValue || !string.IsNullOrEmpty(Model.Filter.AssigneeId) || Model.Filter.Sort != TaskSort.Newest || Model.Filter.PageSize != 10)">
+        <summary>Filtreler ve sıralama</summary>
+        <form method="get" asp-action="@taskAction">
+            <input type="hidden" name="scope" value="@Model.MyTasksView" />
             <input type="hidden" name="projectId" value="@Model.Project?.Id" />
             <input type="hidden" name="view" value="@Model.ViewMode" />
             <input type="hidden" name="Filter.Search" value="@Model.Filter.Search" /><input type="hidden" name="Filter.Status" value="@Model.Filter.Status" />
             <div asp-validation-summary="All" class="pen-validation" role="alert"></div>
             <div><label asp-for="Filter.Priority">Öncelik</label><select asp-for="Filter.Priority"><option value="">Tüm öncelikler</option>@foreach(var priority in Enum.GetValues<Priority>()) { <option value="@((int)priority)">@PriorityText(priority)</option> }</select></div>
+            <div><label asp-for="Filter.AssigneeId">Sorumlu</label><select asp-for="Filter.AssigneeId"><option value="">Tüm sorumlular</option><option value="unassigned">Atanmamış</option>@foreach(var person in Model.Assignees) { <option value="@person.UserId">@person.Name</option> }</select></div>
             @if (isBoard) {
             <input type="hidden" name="Filter.Sort" value="@Model.Filter.Sort" /><input type="hidden" name="Filter.PageSize" value="@Model.Filter.PageSize" /><input type="hidden" name="Filter.Page" value="@Model.Filter.Page" />
             } else {
@@ -90,7 +99,7 @@
             <span class="pen-empty-icon"><partial name="_PenIcon" model='"clipboard"' /></span>
             <h2>@(Model.Summary.Total == 0 ? "İlk görevine yer aç." : "Eşleşen görev bulunamadı.")</h2>
             <p>@(Model.Summary.Total == 0 ? "Henüz bir görev eklenmedi. Yeni bir görev oluşturarak işlerini düzenlemeye başla." : "Aramayı veya filtreleri değiştirerek tekrar dene.")</p>
-            @if (Model.Summary.Total == 0 && Model.Project?.IsArchived != true) { <a class="pen-button pen-primary" asp-action="Create" asp-route-projectId="@Model.Project?.Id"><partial name="_PenIcon" model='"plus"' />İlk Görevini Oluştur</a> }
+            @if (Model.Summary.Total == 0 && (Model.Project is null || (!Model.Project.IsArchived && Model.Project.Permissions.CanCreateTask))) { <a class="pen-button pen-primary" asp-action="Create" asp-route-projectId="@Model.Project?.Id"><partial name="_PenIcon" model='"plus"' />İlk Görevini Oluştur</a> }
             else if (Model.Summary.Total != 0) { <a class="pen-button pen-secondary" href="@ClearUrl()">Filtreleri temizle</a> }
         </div>
     }
@@ -105,6 +114,7 @@
                 <tr class="pen-task-row" data-list-task="@task.Id">
                     <td class="pen-task-info">
                         <div class="pen-task-title"><span class="pen-task-code">@task.Code</span><a asp-action="Details" asp-route-id="@task.Id" asp-route-projectId="@Model.Project?.Id">@task.Title</a></div>
+                        <partial name="_TaskAssignee" model="task" />
                         @if (!string.IsNullOrWhiteSpace(task.Description)) { <p>@task.Description</p> }
                         @if (task.DueDate.HasValue)
                         {
@@ -116,7 +126,7 @@
                     </td>
                     <td class="pen-priority-cell"><span class="pen-priority priority-@task.Priority.ToString().ToLowerInvariant()">@PriorityText(task.Priority)</span></td>
                     <td class="pen-status-cell">
-                        @if (task.Project?.IsArchived == true) { <span>@StatusText(task.Status)</span> } else {
+                        @if (task.Project?.IsArchived == true || !task.Permissions.CanEditTask) { <span>@StatusText(task.Status)</span> } else {
                         <form asp-action="UpdateStatus" method="post" class="pen-status-form">
                             <partial name="_ListContext" model="Model.Filter" /><input type="hidden" name="gorevId" value="@task.Id" />
                             <input type="hidden" name="projectId" value="@Model.Project?.Id" />
@@ -129,8 +139,10 @@
                         }
                     </td>
                     <td class="pen-row-actions">
-                        @if (task.Project?.IsArchived != true) {
+                        @if (task.Project?.IsArchived != true && task.Permissions.CanEditTask) {
                         <a class="pen-icon-button" asp-action="Edit" asp-route-id="@task.Id" asp-route-projectId="@Model.Project?.Id" aria-label="@task.Code görevini düzenle" title="Düzenle"><partial name="_PenIcon" model='"edit"' /></a>
+                        }
+                        @if (task.Project?.IsArchived != true && task.Permissions.CanDeleteTask) {
                         <form asp-action="Delete" method="post" class="pen-delete-form" data-task-code="@task.Code" data-task-title="@task.Title">
                             <partial name="_ListContext" model="Model.Filter" /><input type="hidden" name="gorevId" value="@task.Id" />
                             <input type="hidden" name="projectId" value="@Model.Project?.Id" />
@@ -155,19 +167,20 @@
             {
                 var columnTasks = Model.Tasks.Where(task => task.Status == status).ToList();
                 <section class="pen-board-column" data-board-column="@((int)status)" aria-labelledby="board-heading-@status">
-                    <h2 id="board-heading-@status"><span>@StatusText(status)</span><span class="pen-board-heading-actions"><span class="pen-board-count" data-board-count>@columnTasks.Count</span>@if (Model.Project?.IsArchived != true) { <a class="pen-board-add" asp-action="Create" asp-route-status="@status" asp-route-view="board" asp-route-projectId="@Model.Project?.Id" aria-label="@StatusText(status) sütununa görev ekle">+</a> }</span></h2>
+                    <h2 id="board-heading-@status"><span>@StatusText(status)</span><span class="pen-board-heading-actions"><span class="pen-board-count" data-board-count>@columnTasks.Count</span>@if (Model.Project is null || (!Model.Project.IsArchived && Model.Project.Permissions.CanCreateTask)) { <a class="pen-board-add" asp-action="Create" asp-route-status="@status" asp-route-view="board" asp-route-projectId="@Model.Project?.Id" aria-label="@StatusText(status) sütununa görev ekle">+</a> }</span></h2>
                     <div class="pen-board-cards" data-board-cards tabindex="0" role="region" aria-label="@StatusText(status) görevleri">
                         @foreach (var task in columnTasks)
                         {
-                            <article class="pen-board-card" draggable="@(task.Project?.IsArchived == true ? "false" : "true")" data-board-card data-task-id="@task.Id" data-status="@((int)task.Status)">
+                            <article class="pen-board-card" draggable="@(task.Project?.IsArchived == true || !task.Permissions.CanEditTask ? "false" : "true")" data-board-card data-task-id="@task.Id" data-status="@((int)task.Status)">
                                 <div class="pen-board-card-top"><span class="pen-task-code">@task.Code</span><span class="pen-priority priority-@task.Priority.ToString().ToLowerInvariant()">@PriorityText(task.Priority)</span></div>
                                 <a class="pen-board-title" asp-action="Details" asp-route-id="@task.Id" asp-route-projectId="@Model.Project?.Id" draggable="false">@task.Title</a>
+                                <partial name="_TaskAssignee" model="task" />
                                 <div class="pen-board-card-footer">
                                 <p class="pen-board-due">Son tarih: @(task.DueDate.HasValue ? TaskDates.LocalDate(task.DueDate.Value).ToString("dd.MM.yyyy") : "Belirlenmedi")
                                     @if (task.DueDate.HasValue && TaskDates.IsOverdue(task.DueDate,Status.Todo,Model.Today)) { <span class="pen-overdue" data-due-indicator hidden="@(task.Status == Status.Completed)">Gecikmiş</span> }
                                     else if (task.DueDate.HasValue && TaskDates.IsUpcoming(task.DueDate,Status.Todo,Model.Today)) { <span class="pen-upcoming" data-due-indicator hidden="@(task.Status == Status.Completed)">@(TaskDates.LocalDate(task.DueDate.Value) == Model.Today ? "Bugün" : "Yaklaşıyor")</span> }
                                 </p>
-                                @if (task.Project?.IsArchived != true) { <label class="pen-sr-only" for="board-status-@task.Id">Durumu değiştir</label>
+                                @if (task.Project?.IsArchived != true && task.Permissions.CanEditTask) { <label class="pen-sr-only" for="board-status-@task.Id">Durumu değiştir</label>
                                 <select id="board-status-@task.Id" data-board-status aria-label="@task.Code görev durumunu değiştir">
                                     @foreach (var option in Enum.GetValues<Status>()) { <option value="@((int)option)" selected="@(task.Status == option)">@StatusText(option)</option> }
                                 </select> }
@@ -196,7 +209,7 @@
     }
     }
 </section>
-<noscript><p class="pen-no-script">Silme onay penceresi ve mobil menü için JavaScript gereklidir. @if (Model.Project?.IsArchived != true) { <a asp-action="Create" asp-route-projectId="@Model.Project?.Id">Yeni görev oluştur</a> }</p></noscript>
+<noscript><p class="pen-no-script">Silme onay penceresi ve mobil menü için JavaScript gereklidir. @if (Model.Project is null || (!Model.Project.IsArchived && Model.Project.Permissions.CanCreateTask)) { <a asp-action="Create" asp-route-projectId="@Model.Project?.Id">Yeni görev oluştur</a> }</p></noscript>
 <dialog id="delete-confirmation" class="pen-delete-dialog" aria-labelledby="delete-heading" aria-describedby="delete-description">
     <div class="pen-dialog-icons"><span><partial name="_PenIcon" model='"trash"' /></span><button class="pen-icon-button" type="button" data-close-delete aria-label="Pencereyi kapat"><partial name="_PenIcon" model='"x"' /></button></div>
     <div><h2 id="delete-heading">Görevi silmek istiyor musun?</h2><p id="delete-description">Bu görev listeden kaldırılacak. Bu işlem geri alınamaz.</p></div>

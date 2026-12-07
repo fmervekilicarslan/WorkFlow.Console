@@ -17,15 +17,20 @@ public class TasksController : Controller
 {
     private readonly ITaskService _taskService;
     private readonly IProjectService _projects;
+    private readonly ICollaborationService? _collaboration;
+    private readonly ICurrentUser? _currentUser;
 
-    public TasksController(ITaskService taskService, IProjectService projects)
+    public TasksController(ITaskService taskService, IProjectService projects, ICollaborationService? collaboration = null, ICurrentUser? currentUser = null)
     {
         _taskService = taskService;
         _projects = projects;
+        _collaboration = collaboration;
+        _currentUser = currentUser;
     }
 
-    public IActionResult Index([Bind(Prefix = "Filter")] TaskFilterViewModel filter, string? view = null, Guid? projectId = null)
+    public IActionResult Index([Bind(Prefix = "Filter")] TaskFilterViewModel filter, string? view = null, Guid? projectId = null, string? scope = null)
     {
+        if (scope is not (null or "assigned" or "created" or "all")) return BadRequest();
         var project = SelectProject(projectId);
         if (InvalidProjectScope(projectId, project)) return MissingTask();
         //ViewModel, View'ın yani kullanıcının gördüğü ekranın
@@ -45,17 +50,19 @@ public class TasksController : Controller
         {
             if (isBoard)
             {
-                tasks = _taskService.TumGorevleriGetir(filter.Search, null, filter.Priority, projectId);
+                tasks = _taskService.TumGorevleriGetir(filter.Search, null, filter.Priority, projectId, filter.AssigneeId, scope);
             }
             else
             {
-                page = _taskService.SayfaliGorevleriGetir(filter.Search, filter.Status, filter.Priority, filter.Sort, filter.Page, filter.PageSize, projectId);
+                page = _taskService.SayfaliGorevleriGetir(filter.Search, filter.Status, filter.Priority, filter.Sort, filter.Page, filter.PageSize, projectId, filter.AssigneeId, scope);
                 tasks = page.Items;
                 filter.Page = page.Page;
             }
         }
-        return View(new TaskListViewModel
+        return View("Index", new TaskListViewModel
         {
+            MyTasksView = scope,
+            Assignees = project is not null ? _collaboration?.GetMembers(project.Id) ?? [] : AccessibleMembers(),
             ProjectName = project?.Name ?? "Tüm görevler",
             Project = project,
             Tasks = tasks,
@@ -65,6 +72,23 @@ public class TasksController : Controller
             Summary = _taskService.OzetGetir(projectId),
             Today = TaskDates.LocalDate(DateTime.UtcNow)
         });
+    }
+
+    [HttpGet]
+    public IActionResult MyTasks([Bind(Prefix = "Filter")] TaskFilterViewModel filter, string scope = "assigned", string? view = null)
+    {
+        if (scope is not ("assigned" or "created" or "all")) return BadRequest();
+        return Index(filter, view, null, scope);
+    }
+
+    private IReadOnlyList<ProjectUserViewModel> AccessibleMembers() => _collaboration is null ? [] :
+        _projects.GetProjects().SelectMany(project => _collaboration.GetMembers(project.Id))
+            .DistinctBy(member => member.UserId).OrderBy(member => member.Name).ToList();
+
+    private void PopulateAssignees(TaskFormViewModel model, Guid? projectId)
+    {
+        model.CurrentUserId = _currentUser?.UserId;
+        model.Assignees = projectId.HasValue ? _collaboration?.GetMembers(projectId.Value) ?? [] : _collaboration?.GetDefaultMembers() ?? [];
     }
 
     [HttpGet]
@@ -80,14 +104,17 @@ public class TasksController : Controller
     public IActionResult Edit(Guid id, Guid? projectId = null)
     {
         var task = _taskService.GorevGetir(id);
-        if (task is null || !TaskMatchesScope(task, projectId) || task.Project?.IsArchived == true) return MissingTask();
-        return View(new TaskEditViewModel
+        if (task is null || !TaskMatchesScope(task, projectId) || !task.Permissions.CanEditTask) return MissingTask();
+        var model = new TaskEditViewModel
         {
             ProjectId = projectId, Project = task.Project,
             Id = task.Id, Code = task.Code, Title = task.Title, Description = task.Description,
             Priority = task.Priority, Status = task.Status,
-            DueDate = task.DueDate.HasValue ? TaskDates.LocalDate(task.DueDate.Value) : null
-        });
+            DueDate = task.DueDate.HasValue ? TaskDates.LocalDate(task.DueDate.Value) : null,
+            AssigneeId = task.AssigneeId
+        };
+        PopulateAssignees(model, task.ProjectId);
+        return View(model);
     }
 
     [HttpPost]
@@ -95,17 +122,20 @@ public class TasksController : Controller
     public IActionResult Edit(Guid id, TaskEditViewModel model, Guid? projectId = null)
     {
         var existing = _taskService.GorevGetir(id);
-        if (existing is null || !TaskMatchesScope(existing, projectId) || existing.Project?.IsArchived == true) return MissingTask();
+        if (existing is null || !TaskMatchesScope(existing, projectId) || !existing.Permissions.CanEditTask) return MissingTask();
         model.Id = existing.Id;
         model.Code = existing.Code;
         model.ProjectId = projectId;
         model.Project = existing.Project;
+        if (Request.HasFormContentType && !Request.Form.ContainsKey(nameof(model.AssigneeId)))
+            model.AssigneeId = existing.AssigneeId;
+        PopulateAssignees(model, existing.ProjectId);
         NormalizeFormErrors(model);
         if (!ModelState.IsValid) return View(model);
         try
         {
-            if (!_taskService.GorevGuncelle(id, model.Title, model.Description, model.Priority, model.Status,
-                model.DueDate.HasValue ? TaskDates.ToUtc(model.DueDate.Value) : null)) return MissingTask();
+            if (!_taskService.GorevGuncelleAtamayla(id, model.Title, model.Description, model.Priority, model.Status,
+                model.DueDate.HasValue ? TaskDates.ToUtc(model.DueDate.Value) : null, model.AssigneeId)) return MissingTask();
             TempData["Success"] = "Görev güncellendi.";
             return RedirectToAction(nameof(Details), new { id, projectId });
         }
@@ -149,15 +179,16 @@ public class TasksController : Controller
     public IActionResult Create(Status? status = null, string? view = null, Guid? projectId = null)
     {
         var project = SelectProject(projectId);
-        if (InvalidProjectScope(projectId, project) || project?.IsArchived == true) return MissingTask();
+        if (InvalidProjectScope(projectId, project) || (project is not null && !project.Permissions.CanCreateTask)) return MissingTask();
         var model = new TaskCreateViewModel
         {
             Status = status.HasValue && Enum.IsDefined(status.Value) ? status.Value : Status.Todo,
             ReturnView = view == "board" ? "board" : null,
             ProjectId = projectId,
             ReturnProjectId = projectId,
-            Projects = _projects.GetProjects().Where(item => !item.IsArchived).ToList()
+            Projects = _projects.GetProjects().Where(item => item.Permissions.CanCreateTask).ToList()
         };
+        PopulateAssignees(model, projectId);
         // GET sorgusundaki geçersiz enum değerleri boş formun gönderim hatası değildir.
         ModelState.Clear();
         return View(model);
@@ -171,8 +202,9 @@ public class TasksController : Controller
         var origin = SelectProject(model.ReturnProjectId);
         if ((ModelState[nameof(model.ReturnProjectId)]?.Errors.Count ?? 0) > 0 ||
             (model.ReturnProjectId.HasValue && origin is null)) return MissingTask();
-        model.Projects = _projects.GetProjects().Where(item => !item.IsArchived).ToList();
+        model.Projects = _projects.GetProjects().Where(item => item.Permissions.CanCreateTask).ToList();
         if (model.ProjectId.HasValue && model.Projects.All(project => project.Id != model.ProjectId.Value)) return MissingTask();
+        PopulateAssignees(model, model.ProjectId);
         model.ReturnView = model.ReturnView == "board" ? "board" : null;
         ModelState.Remove(nameof(model.ReturnView));
         NormalizeFormErrors(model);
@@ -202,7 +234,8 @@ public class TasksController : Controller
             var task = new TaskItem(model.Title.Trim(), model.Description?.Trim() ?? string.Empty,
                 model.Priority, model.Status)
             {
-                DueDate = model.DueDate.HasValue ? TaskDates.ToUtc(model.DueDate.Value) : null
+                DueDate = model.DueDate.HasValue ? TaskDates.ToUtc(model.DueDate.Value) : null,
+                AssigneeId = model.AssigneeId
             };
             _taskService.GorevEkle(task, model.ProjectId);
             
@@ -255,7 +288,7 @@ public class TasksController : Controller
     public IActionResult Delete(Guid gorevId, [Bind(Prefix = "Filter")] TaskFilterViewModel? filter = null, Guid? projectId = null)
     {
         var task = _taskService.GorevGetir(gorevId);
-        if (task is null || !TaskMatchesScope(task, projectId) || task.Project?.IsArchived == true) return MissingTask();
+        if (task is null || !TaskMatchesScope(task, projectId) || !task.Permissions.CanDeleteTask) return MissingTask();
         try
         {
             _taskService.GorevSil(gorevId);
@@ -295,7 +328,7 @@ public class TasksController : Controller
             return ReturnToList(null, projectId);
         }
         var task = _taskService.GorevGetir(gorevId);
-        if (task is null || !TaskMatchesScope(task, projectId) || task.Project?.IsArchived == true) return MissingTask();
+        if (task is null || !TaskMatchesScope(task, projectId) || !task.Permissions.CanEditTask) return MissingTask();
         try
         {
             _taskService.GorevDurumunuGuncelle(gorevId, yeniDurum);
@@ -328,7 +361,7 @@ public class TasksController : Controller
         try
         {
             var task = _taskService.GorevGetir(gorevId.Value);
-            if (task is null || !TaskMatchesScope(task, projectId) || task.Project?.IsArchived == true)
+            if (task is null || !TaskMatchesScope(task, projectId) || !task.Permissions.CanEditTask)
                 return NotFound(new { success = false, message = "Güncellenecek görev bulunamadı. Panoyu yenileyin." });
 
             _taskService.GorevDurumunuGuncelle(gorevId.Value, yeniDurum.Value);
@@ -360,12 +393,27 @@ public class TasksController : Controller
         }
     }
 
+    [HttpPost, ValidateAntiForgeryToken]
+    public IActionResult Assign(Guid id, string? assigneeId, Guid? projectId = null)
+    {
+        var task = _taskService.GorevGetir(id);
+        if (!ModelState.IsValid || task is null || !TaskMatchesScope(task, projectId) || !task.Permissions.CanAssignTask) return MissingTask();
+        try
+        {
+            if (!_taskService.Assign(id, assigneeId)) return MissingTask();
+            TempData["Success"] = "Görev ataması güncellendi.";
+        }
+        catch (GecersizGorevException ex) { TempData["Error"] = ex.Message; }
+        return RedirectToAction(nameof(Details), new { id, projectId });
+    }
+
     private IActionResult ReturnToList(TaskFilterViewModel? filter, Guid? projectId) => RedirectToAction(nameof(Index),
         filter is null || !ModelState.IsValid ? new { projectId } : new Microsoft.AspNetCore.Routing.RouteValueDictionary
         {
             ["projectId"] = projectId,
             ["Filter.Search"] = filter.Search, ["Filter.Status"] = filter.Status,
             ["Filter.Priority"] = filter.Priority, ["Filter.Sort"] = filter.Sort,
+            ["Filter.AssigneeId"] = filter.AssigneeId,
             ["Filter.Page"] = filter.Page, ["Filter.PageSize"] = filter.PageSize
         });
 /*ResponseCache nedir?

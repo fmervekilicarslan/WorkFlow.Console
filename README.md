@@ -1,6 +1,6 @@
 # WorkFlow.Mvc
 
-WorkFlow, kişisel projeleri ve görevleri planlamak için geliştirilmiş bir ASP.NET Core MVC uygulamasıdır. Projeler arasında geçiş yapabilir ve görevleri Liste, Kanban ve Takvim üzerinden yönetebilirsiniz.
+WorkFlow V2.2, kişisel ve ortak projeleri planlamak için geliştirilmiş bir ASP.NET Core MVC uygulamasıdır. Proje üyeleri görevleri ortak Liste, Kanban ve Takvim üzerinden yetkilerine göre yönetebilir.
 
 ## Mevcut özellikler
 
@@ -8,7 +8,9 @@ WorkFlow, kişisel projeleri ve görevleri planlamak için geliştirilmiş bir A
 | --- | --- |
 | Başlangıç | Herkese açık ana sayfadan özellikleri inceleyebilir, kayıt olabilir veya giriş yapabilirsiniz. |
 | Projelerim | Renk paleti, özel renk, ikon seçimi ve canlı önizlemeyle proje oluşturabilir veya düzenleyebilirsiniz. Genel Bakış, Liste, Pano ve Takvim sekmeleri arasında geçiş yapabilir, aktif ve arşivlenmiş projeleri ayrı inceleyebilirsiniz. |
-| Görev Listesi | Sol menüden tüm etkin projelerin görevlerini veya tek projenin görevlerini açabilirsiniz. Görev kodu, başlık veya açıklamayla arama yapabilir, durum, öncelik, sıralama ve sayfalama kullanabilirsiniz. |
+| Üyeler ve davetler | Yetkili kişiler, kayıtlı bir kullanıcıyı e-posta adresiyle davet edebilir ve proje rollerini yönetebilir. Alıcı daveti uygulamadaki Davetler ekranında kabul veya reddeder. |
+| Görev Listesi | Sol menüden erişebildiğiniz etkin projelerin görevlerini veya tek projenin görevlerini açabilir, görev kodu, başlık veya açıklamayla arama yapabilir ve sorumlu, durum ya da önceliğe göre filtreleyebilirsiniz. |
+| Görevlerim | Projeler arasında Bana Atananlar, Oluşturduklarım ve Tüm Görevler görünümlerini kullanabilirsiniz. |
 | Kanban | **Yapılacak**, **Devam ediyor** ve **Tamamlandı** sütunlarından görev açabilir ve kart taşıyabilirsiniz. Sürükle-bırak ve durum seçicisi PostgreSQL'e kaydeder; başarısız istekte kart eski sütununa döner. |
 | Takvim | Teslim tarihlerini pazartesi başlayan **Gün**, **Hafta** ve **Ay** görünümlerinde inceleyebilirsiniz. Yoğun günlerde ek görevler açılabilir. Tarihsiz görevler ayrı listelenir. |
 | Profil ve ayarlar | Görünen ad ve Hakkımda alanını düzenleyebilir, profil fotoğrafı yükleyebilir, değiştirebilir veya kaldırabilirsiniz. Profilde kayıtlıysa üyelik tarihi görünür. Hesap Ayarları'nda parola ve tema değiştirilebilir. |
@@ -16,6 +18,21 @@ WorkFlow, kişisel projeleri ve görevleri planlamak için geliştirilmiş bir A
 Arayüz Türkçedir, açık ve koyu temayı destekler ve mobil ekranlara uyarlanır. Takvim İstanbul yerel günlerini kullanır; teslim tarihleri PostgreSQL'de UTC olarak saklanır.
 
 Her görev bir projeye bağlıdır. Yeni görevde bir proje seçebilir veya varsayılan projeyi kullanabilirsiniz. `WF` kodu her hesabın tek varsayılan projesine ayrılmıştır. Diğer proje kodları sistem genelinde benzersizdir. Proje oluşturulurken görev kodu öneki belirlenir. Örneğin `BP` projesi `BP-001` ile başlar. Sonradan proje kodunu düzenlediğinizde görev öneki ve mevcut görev kodları korunur. Arşivlenen projelerin görevlerini Projelerim ekranından okuyabilirsiniz. Görev eklemek, düzenlemek, silmek veya durum değiştirmek için projeyi yeniden etkinleştirin.
+
+## Proje rolleri ve görev atama
+
+Projeler özeldir. Proje sahibi ve daveti kabul eden üyeler erişebilir. Bekleyen davet proje erişimi vermez. Davetler gönderildikten sonra uygulama içinde görünür ve bekleyen, kabul edilen, reddedilen veya iptal edilen durumlarıyla kaydedilir. Bir kullanıcı için aynı projede tek bekleyen davet bulunabilir.
+
+| Rol | İzinler |
+| --- | --- |
+| Owner | Proje ayarları, arşivleme ve geri açma, davetler, diğer üyelerin yönetimi ve görev işlemleri |
+| Admin | Proje ayarları, Member ve Viewer rollerindeki üyelerin ve davetlerin yönetimi, görev işlemleri |
+| Member | Ortak görünümler, görev oluşturma, düzenleme, durum değiştirme, silme ve atama |
+| Viewer | Ortak görünümler ve görev ayrıntılarını okuma |
+
+Owner rolü proje sahibine bağlıdır ve üye yönetimi üzerinden değiştirilemez. Arşivde görevler salt okunur. Görevlerde oluşturucu ayrı saklanır ve kabul edilmiş üyeler arasından bir sorumlu seçilebilir. Seçicide kullanıcı arama, kendine atama ve atamayı kaldırma bulunur. Bir üyelik kaldırıldığında ilgili projedeki atamalar temizlenir ve görev kayıtları korunur.
+
+Görevlerim görünümleri ve tek sorumlu akışı için Linear, proje içi rol sınırları için Jira referans alındı. [Linear Görevlerim](https://linear.app/docs/my-issues) · [Linear görev atama](https://linear.app/docs/assigning-issues) · [Jira proje erişimi](https://support.atlassian.com/jira-software-cloud/docs/manage-how-people-access-your-team-managed-project/)
 
 ## Teknolojiler ve mimari
 
@@ -29,14 +46,14 @@ Her görev bir projeye bağlıdır. Yeni görevde bir proje seçebilir veya vars
 | --- | --- |
 | Controllers | HTTP rotaları, yetki kontrolü ve ekran akışları |
 | Views ve ViewModels | Razor arayüzü, form alanları, doğrulama ve kullanıcı geri bildirimi |
-| Services | Proje sahipliğini, görev kapsamını, görev kodu üretimini ve profil fotoğrafı işlemeyi yönetir. |
-| Models, Data ve Migrations | Identity kullanıcılarını, proje-görev ilişkilerini, üyelik ve görev atama alanlarını PostgreSQL'e eşler. |
+| Services | Proje erişimini, işlem bazlı rol yetkilerini, davet ve atama akışlarını, görev kodu üretimini ve profil fotoğrafı işlemeyi yönetir. |
+| Models, Data ve Migrations | Identity kullanıcılarını, proje-görev ilişkilerini, üyelikleri, davetleri ve görev atamalarını PostgreSQL'e eşler. |
 
 ### Identity ve görev erişimi
 
 ASP.NET Core Identity parolaları hash olarak saklar ve HTTPS üzerinden güvenli oturum çerezi kullanır. Girişte deneme sınırlaması uygulanır. Durum değiştirme, profil güncelleme, fotoğraf işlemleri ve çıkış gibi yazma istekleri CSRF korumalıdır.
 
-Sunucu, proje ve görev erişimini oturum sahibine göre doğrular. Liste, Kanban, Takvim, sayaçlar ve doğrudan bağlantılar aynı kurala tabidir. Fotoğraf erişimi de hesap sahibine özeldir. JPEG veya PNG yüklemeleri 2 MiB ve her boyutta 2048 piksel ile sınırlandırılır. Doğrulanan görüntü yeniden kodlanıp PostgreSQL'de saklanır.
+Sunucu, proje ve görev erişimini oturum sahibi ile proje rolüne göre doğrular. Liste, Kanban, Takvim, sayaçlar ve doğrudan bağlantılar aynı erişim kapsamını kullanır. Görev kartlarındaki üye fotoğrafları proje erişimi doğrulandıktan sonra gösterilir. JPEG veya PNG yüklemeleri 2 MiB ve her boyutta 2048 piksel ile sınırlandırılır. Doğrulanan görüntü yeniden kodlanıp PostgreSQL'de saklanır.
 
 ## Yerel kurulum
 
@@ -69,7 +86,7 @@ dotnet ef migrations script --idempotent --project WorkFlow.Mvc.csproj
 
 Yeni ve boş bir yerel veritabanını hazırlamak için **dotnet ef database update --project WorkFlow.Mvc.csproj** komutunu kullanabilirsiniz. Mevcut veri içeren bir veritabanında önce tam yedek alın, geri yüklemeyi ayrı bir kopyada doğrulayın ve migration'ı o kopyada deneyin.
 
-Çoklu proje migration'ı mevcut görevleri sahiplerinin varsayılan projesine bağlar. Görev kimlikleri, `WF` kodları, sahipler, tarihler ve içerik korunur. Sahibi bulunmayan eski kayıtlar, kullanıcılara kapalı arşiv projesinde saklanır. Migration uygulandıktan sonra Rider Run, mevcut **ConnectionStrings:WorkFlowDb** ayarıyla **workflow_db** üzerinde çalışır. İzole test bağlantısı ayrıca yapılandırılır.
+Çoklu proje migration'ı mevcut görevleri sahiplerinin varsayılan projesine bağlar. İş birliği migration'ı davet tablosunu ekler ve mevcut proje sahiplerinin Owner üyeliğini güvenceye alır. Görev kimlikleri, `WF` kodları, oluşturucular, tarihler ve içerik korunur. Sahibi bulunmayan eski kayıtlar, kullanıcılara kapalı arşiv projesinde saklanır. Migration uygulandıktan sonra Rider Run, mevcut **ConnectionStrings:WorkFlowDb** ayarıyla **workflow_db** üzerinde çalışır. İzole test bağlantısı ayrıca yapılandırılır.
 
 ## Test ve sunum
 
@@ -85,8 +102,5 @@ Geliştirme verilerinden ayrı bir sunum hazırlamak için [izole HTTPS demo reh
 
 ## Sonraki geliştirme başlıkları
 
-- Ekip üyeliği, proje rolleri ve görev atama ekranları
-- Görev yorumları ve değişiklik geçmişi
+- Görev takipçileri, yorumlar ve değişiklik geçmişi
 - E-posta doğrulama, parola sıfırlama ve çok faktörlü kimlik doğrulama
-
-Bu başlıklar mevcut kişisel görev alanında henüz kullanılabilir değildir.

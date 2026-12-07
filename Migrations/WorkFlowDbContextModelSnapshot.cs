@@ -307,6 +307,52 @@ namespace WorkFlow.Mvc.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WorkFlow.Mvc.Models.ProjectInvitation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InvitedById")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("InviteeId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RespondedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitedById");
+
+                    b.HasIndex("InviteeId");
+
+                    b.HasIndex("ProjectId", "InviteeId")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 0");
+
+                    b.ToTable("ProjectInvitations", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectInvitations_Role", "\"Role\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_ProjectInvitations_Status", "\"Status\" BETWEEN 0 AND 3");
+                        });
+                });
+
             modelBuilder.Entity("WorkFlow.Mvc.Models.ProjectMember", b =>
                 {
                     b.Property<Guid>("ProjectId")
@@ -322,7 +368,10 @@ namespace WorkFlow.Mvc.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("ProjectMembers");
+                    b.ToTable("ProjectMembers", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectMembers_Role", "\"Role\" BETWEEN 0 AND 3");
+                        });
                 });
 
             modelBuilder.Entity("WorkFlow.Mvc.Models.TaskItem", b =>
@@ -445,6 +494,33 @@ namespace WorkFlow.Mvc.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("WorkFlow.Mvc.Models.ProjectInvitation", b =>
+                {
+                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", "InvitedBy")
+                        .WithMany()
+                        .HasForeignKey("InvitedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", "Invitee")
+                        .WithMany()
+                        .HasForeignKey("InviteeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WorkFlow.Mvc.Models.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("InvitedBy");
+
+                    b.Navigation("Invitee");
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("WorkFlow.Mvc.Models.ProjectMember", b =>
                 {
                     b.HasOne("WorkFlow.Mvc.Models.Project", "Project")
@@ -453,23 +529,25 @@ namespace WorkFlow.Mvc.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", null)
+                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Project");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("WorkFlow.Mvc.Models.TaskItem", b =>
                 {
-                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", null)
+                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", "Assignee")
                         .WithMany()
                         .HasForeignKey("AssigneeId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", null)
+                    b.HasOne("WorkFlow.Mvc.Models.ApplicationUser", "Creator")
                         .WithMany()
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Restrict);
@@ -479,6 +557,10 @@ namespace WorkFlow.Mvc.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Assignee");
+
+                    b.Navigation("Creator");
 
                     b.Navigation("Project");
                 });

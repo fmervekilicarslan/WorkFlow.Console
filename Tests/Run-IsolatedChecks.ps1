@@ -1,9 +1,11 @@
 # Windows / Docker Desktop runner. No User Secrets, live writes or automatic database deletion.
 [CmdletBinding()]
-param([switch]$ExistingOnly, [switch]$CalendarFocused, [switch]$ApplyAuthorizedTestMigrations)
+param([switch]$ExistingOnly, [switch]$CalendarFocused, [switch]$CollaborationFocused, [switch]$ApplyAuthorizedTestMigrations)
 $ErrorActionPreference = 'Stop'
 if ($CalendarFocused -and -not $ExistingOnly) { throw 'Focused checks require ExistingOnly; provisioning is forbidden.' }
-if ($ApplyAuthorizedTestMigrations -and (-not $ExistingOnly -or $CalendarFocused)) { throw 'Explicit test migration requires ExistingOnly and the complete isolated check sequence.' }
+if ($CollaborationFocused -and -not $ExistingOnly) { throw 'Focused collaboration checks require ExistingOnly; provisioning is forbidden.' }
+if ($CalendarFocused -and $CollaborationFocused) { throw 'Choose one focused test mode.' }
+if ($ApplyAuthorizedTestMigrations -and (-not $ExistingOnly -or $CalendarFocused)) { throw 'Explicit test migration requires ExistingOnly and cannot use focused calendar mode.' }
 Set-StrictMode -Version Latest
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $projectRoot
@@ -80,7 +82,7 @@ COMMIT;
     if ($liveAccess -ne 't') { throw 'Test role has access to live objects; stopping without modifying live permissions.' }
     Write-Output 'PASS: Test role has no live table, sequence or schema/database creation privileges.'
     [Environment]::SetEnvironmentVariable('WORKFLOW_TEST_CONNECTION', $connectionValue, 'Process')
-    $modes = if ($ApplyAuthorizedTestMigrations) { @('--prepare-test-database', '--database', '--stage2') } elseif ($CalendarFocused) { @('--calendar-focused') } elseif ($ExistingOnly) { @('--database', '--stage2') } else { @('--prepare-test-database', '--database', '--stage2') }
+    $modes = if ($ApplyAuthorizedTestMigrations -and $CollaborationFocused) { @('--prepare-test-database', '--collaboration-focused') } elseif ($ApplyAuthorizedTestMigrations) { @('--prepare-test-database', '--database', '--stage2') } elseif ($CalendarFocused) { @('--calendar-focused') } elseif ($CollaborationFocused) { @('--collaboration-focused') } elseif ($ExistingOnly) { @('--database', '--stage2') } else { @('--prepare-test-database', '--database', '--stage2') }
     foreach ($mode in $modes) {
         & dotnet $testDll $mode
         if ($LASTEXITCODE -ne 0) { throw "Isolated test mode failed: $mode" }

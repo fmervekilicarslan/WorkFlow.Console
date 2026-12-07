@@ -2,6 +2,8 @@ namespace WorkFlow.Mvc.Models;
 
 public class Project
 {
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public ProjectPermissions Permissions { get; set; } = new();
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;

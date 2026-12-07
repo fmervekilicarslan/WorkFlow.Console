@@ -79,7 +79,10 @@ internal static class CalendarChecks
             {
                 var controller = new CalendarController(new TaskService(db, account), new ProjectService(db, account));
                 var model = (CalendarViewModel)((ViewResult)controller.Index(new CalendarFilterViewModel { Search = marker }, "day", "2028-02-29")).Model!;
-                Check(commands.Sql.Count == 3 && model.Days.Count == 1 && model.Days[0].Tasks.Count == 10, "controller executes range plus undated count/page queries");
+                Check(commands.Sql.Count == 5 && model.Days.Count == 1 && model.Days[0].Tasks.Count == 10,
+                    "controller executes range and undated count/page queries with two display-user batches");
+                Check(commands.Sql.Count(sql => sql.Contains("FROM \"AspNetUsers\"")) == 2,
+                    "dated and undated results each load display users in one bounded query");
                 Check(!db.ChangeTracker.Entries<TaskItem>().Any(), "all calendar query results are AsNoTracking");
                 Check(commands.Sql[0].Contains("\"DueDate\" >=") && commands.Sql[0].Contains("\"DueDate\" <")
                     && !commands.Sql[0].Contains("date_trunc") && !commands.Sql[0].Contains("LIMIT"), "SQL filters range server-side without date conversion or pagination");

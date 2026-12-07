@@ -22,8 +22,9 @@ public class TaskService : ITaskService
     {
         var userId = _currentUser?.UserId;
         var query = tracking ? _dbContext.Tasks : _dbContext.Tasks.AsNoTracking();
-        return query.Include(task => task.Project).Where(task => userId != null && task.OwnerId == userId &&
-            task.Project != null && task.Project.OwnerId == userId &&
+        return query.Include(task => task.Project)
+            .Where(task => userId != null && task.OwnerId != null && task.Project != null && task.Project.OwnerId != null &&
+            (task.Project.OwnerId == userId || task.Project.Members.Any(member => member.UserId == userId)) &&
             (projectId.HasValue ? task.ProjectId == projectId.Value : includeArchived || !task.Project.IsArchived));
     }
 
@@ -36,7 +37,10 @@ public class TaskService : ITaskService
         var project = projectId.HasValue ? projectService.GetProject(projectId.Value) : projectService.GetOrCreateDefault();
         if (project is null) throw new GecersizGorevException("Proje bulunamadı.");
         using var transaction = _dbContext.Database.BeginTransaction();
-        project = LockProject(project.Id);
+        project = LockProject(project.Id, "create");
+        if (yeniGorev.AssigneeId is not null && !project.Permissions.CanAssignTask)
+            throw new GecersizGorevException("Görev atama yetkiniz bulunmuyor.");
+        new ProjectAuthorization(_dbContext, _currentUser).ValidateAssignee(project.Id, yeniGorev.AssigneeId);
         yeniGorev.AssignOwner(userId);
         yeniGorev.ProjectId = project.Id;
         yeniGorev.Project = project;
@@ -53,14 +57,18 @@ public class TaskService : ITaskService
         transaction.Commit();
     }
 
-    private Project LockProject(Guid projectId)
+    private Project LockProject(Guid projectId, string operation = "edit")
     {
-        var userId = _currentUser?.UserId;
-        var project = _dbContext.Projects.FromSqlInterpolated($"SELECT * FROM \"Projects\" WHERE \"Id\"={projectId} AND \"OwnerId\"={userId} FOR UPDATE")
-            .AsEnumerable().SingleOrDefault();
+        var project = new ProjectAuthorization(_dbContext, _currentUser).Lock(projectId);
         if (project is null) throw new GecersizGorevException("Proje bulunamadı.");
-        _dbContext.Entry(project).Reload();
-        if (project.IsArchived) throw new GecersizGorevException("Görev değiştirmek için projeyi arşivden çıkarın veya aktif bir proje seçin.");
+        var allowed = operation switch
+        {
+            "create" => project.Permissions.CanCreateTask,
+            "delete" => project.Permissions.CanDeleteTask,
+            "assign" => project.Permissions.CanAssignTask,
+            _ => project.Permissions.CanEditTask
+        };
+        if (!allowed) throw new GecersizGorevException("Bu görev işlemi için yetkiniz bulunmuyor.");
         return project;
     }
 
@@ -81,17 +89,36 @@ public class TaskService : ITaskService
             throw new GecersizGorevException("1900 ile 9998 yılları arasında bir tarih seçin.");
     }
 
-    public TaskItem? GorevGetir(Guid id) => OwnedTasks(includeArchived: true).SingleOrDefault(task => task.Id == id);
+    public TaskItem? GorevGetir(Guid id)
+    {
+        var task = OwnedTasks(includeArchived: true).SingleOrDefault(task => task.Id == id);
+        if (task?.Project is not null) new ProjectAuthorization(_dbContext, _currentUser).Permissions(task.Project);
+        if (task is not null) WithDisplayUsers([task]);
+        return task;
+    }
 
     public bool GorevGuncelle(Guid id, string title, string? description, Priority priority, Status status, DateTime? dueDate)
+        => UpdateTask(id, title, description, priority, status, dueDate, null, false);
+
+    public bool GorevGuncelleAtamayla(Guid id, string title, string? description, Priority priority, Status status, DateTime? dueDate, string? assigneeId)
+        => UpdateTask(id, title, description, priority, status, dueDate, assigneeId, true);
+
+    private bool UpdateTask(Guid id, string title, string? description, Priority priority, Status status, DateTime? dueDate, string? assigneeId, bool updateAssignment)
     {
         AlanlariDogrula(title, description, priority, status, dueDate);
         using var transaction = _dbContext.Database.BeginTransaction();
         var task = OwnedTasks(true, includeArchived: true).SingleOrDefault(task => task.Id == id);
         if (task is null) return false;
-        LockProject(task.ProjectId);
+        var project = LockProject(task.ProjectId);
         _dbContext.Entry(task).Reload();
         if (_dbContext.Entry(task).State == EntityState.Detached) return false;
+        if (updateAssignment)
+        {
+            if (task.AssigneeId != assigneeId && !project.Permissions.CanAssignTask)
+                throw new GecersizGorevException("Görev atama yetkiniz bulunmuyor.");
+            new ProjectAuthorization(_dbContext, _currentUser).ValidateAssignee(task.ProjectId, assigneeId);
+            task.AssigneeId = string.IsNullOrEmpty(assigneeId) ? null : assigneeId;
+        }
         task.Title = title.Trim();
         task.Description = description?.Trim() ?? string.Empty;
         task.Priority = priority;
@@ -103,12 +130,12 @@ public class TaskService : ITaskService
     }
 
     public TaskPage SayfaliGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
-        TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10, Guid? projectId = null)
+        TaskSort sort = TaskSort.Newest, int page = 1, int pageSize = 10, Guid? projectId = null, string? assigneeId = null, string? scope = null)
     {
         if (page < 1 || pageSize is < 5 or > 50 || !Enum.IsDefined(sort) ||
             (status.HasValue && !Enum.IsDefined(status.Value)) || (priority.HasValue && !Enum.IsDefined(priority.Value)))
             throw new GecersizGorevException("Listeleme seçeneklerini kontrol edin.");
-        var query = ListeSorgusu(search, status, priority, projectId);
+        var query = ListeSorgusu(search, status, priority, projectId, assigneeId, scope);
         var count = query.Count();
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(count / (double)pageSize)));
         IOrderedQueryable<TaskItem> ordered = sort switch
@@ -120,7 +147,7 @@ public class TaskService : ITaskService
             TaskSort.DueLatest => query.OrderBy(t => t.DueDate == null).ThenByDescending(t => t.DueDate).ThenByDescending(t => t.CreatedDate).ThenBy(t => t.Id),
             _ => query.OrderByDescending(t => t.CreatedDate).ThenBy(t => t.Id)
         };
-        return new TaskPage { Items = ordered.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+        return new TaskPage { Items = WithPermissions(ordered.Skip((page - 1) * pageSize).Take(pageSize).ToList()),
             TotalCount = count, Page = page, PageSize = pageSize };
     }
 
@@ -133,7 +160,7 @@ public class TaskService : ITaskService
             throw new GecersizGorevException("Silinecek görev bulunamadı.");
         }
 
-        LockProject(gorev.ProjectId);
+        LockProject(gorev.ProjectId, "delete");
         _dbContext.Entry(gorev).Reload();
         if (_dbContext.Entry(gorev).State == EntityState.Detached)
             throw new GecersizGorevException("Silinecek görev bulunamadı.");
@@ -165,14 +192,18 @@ public class TaskService : ITaskService
         transaction.Commit();
     }
 
-    public List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null)
+    public List<TaskItem> TumGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null, string? assigneeId = null, string? scope = null)
     {
-        return ListeSorgusu(search, status, priority, projectId).ToList();
+        return WithPermissions(ListeSorgusu(search, status, priority, projectId, assigneeId, scope).ToList());
     }
 
-    public IQueryable<TaskItem> ListeSorgusu(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null)
+    public IQueryable<TaskItem> ListeSorgusu(string? search = null, Status? status = null, Priority? priority = null, Guid? projectId = null, string? assigneeId = null, string? scope = null)
     {
-        var query = OwnedTasks(projectId: projectId);
+        var query = OwnedTasks(projectId: projectId, includeArchived: scope is "assigned" or "created" or "all");
+        if (!string.IsNullOrWhiteSpace(assigneeId)) query = assigneeId == "unassigned"
+            ? query.Where(task => task.AssigneeId == null) : query.Where(task => task.AssigneeId == assigneeId);
+        if (scope == "assigned") query = query.Where(task => task.AssigneeId == _currentUser!.UserId);
+        if (scope == "created") query = query.Where(task => task.OwnerId == _currentUser!.UserId);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
@@ -200,10 +231,10 @@ public class TaskService : ITaskService
         if (startUtc.Kind != DateTimeKind.Utc || endUtc.Kind != DateTimeKind.Utc || startUtc >= endUtc)
             throw new GecersizGorevException("Geçerli bir UTC tarih aralığı seçin.");
 
-        return ListeSorgusu(search, status, priority, projectId)
+        return WithPermissions(ListeSorgusu(search, status, priority, projectId)
             .Where(task => task.DueDate.HasValue && task.DueDate.Value >= startUtc && task.DueDate.Value < endUtc)
             .OrderBy(task => task.DueDate).ThenBy(task => task.CreatedDate).ThenBy(task => task.Id)
-            .ToList();
+            .ToList());
     }
 
     public TaskPage TarihsizGorevleriGetir(string? search = null, Status? status = null, Priority? priority = null,
@@ -218,9 +249,49 @@ public class TaskService : ITaskService
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(count / (double)pageSize)));
         return new TaskPage
         {
-            Items = query.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+            Items = WithPermissions(query.Skip((page - 1) * pageSize).Take(pageSize).ToList()),
             TotalCount = count, Page = page, PageSize = pageSize
         };
+    }
+
+    public bool Assign(Guid id, string? assigneeId)
+    {
+        using var transaction = _dbContext.Database.BeginTransaction();
+        var task = OwnedTasks(true, includeArchived: true).SingleOrDefault(task => task.Id == id);
+        if (task is null) return false;
+        LockProject(task.ProjectId, "assign");
+        _dbContext.Entry(task).Reload();
+        if (_dbContext.Entry(task).State == EntityState.Detached) return false;
+        new ProjectAuthorization(_dbContext, _currentUser).ValidateAssignee(task.ProjectId, assigneeId);
+        task.AssigneeId = string.IsNullOrEmpty(assigneeId) ? null : assigneeId;
+        _dbContext.SaveChanges();
+        transaction.Commit();
+        return true;
+    }
+
+    private List<TaskItem> WithPermissions(List<TaskItem> tasks)
+    {
+        var authorization = new ProjectAuthorization(_dbContext, _currentUser);
+        var projects = tasks.Select(task => task.Project).OfType<Project>().DistinctBy(project => project.Id).ToList();
+        authorization.PopulatePermissions(projects);
+        var permissions = projects.ToDictionary(project => project.Id, project => project.Permissions);
+        foreach (var task in tasks)
+            if (task.Project is not null) task.Project.Permissions = permissions[task.ProjectId];
+        WithDisplayUsers(tasks);
+        return tasks;
+    }
+
+    private void WithDisplayUsers(List<TaskItem> tasks)
+    {
+        var ids = tasks.SelectMany(task => new[] { task.AssigneeId, task.OwnerId }).OfType<string>().Distinct().ToArray();
+        var users = _dbContext.Users.AsNoTracking().Where(user => ids.Contains(user.Id))
+            .Select(user => new ApplicationUser { Id = user.Id, DisplayName = user.DisplayName, UserName = user.UserName, PhotoKey = user.PhotoKey })
+            .ToDictionary(user => user.Id);
+        foreach (var task in tasks)
+        {
+            task.Assignee = task.AssigneeId is not null ? users.GetValueOrDefault(task.AssigneeId) : null;
+            task.Creator = task.OwnerId is not null ? users.GetValueOrDefault(task.OwnerId) : null;
+        }
     }
 
     private static void TakvimFiltreleriniDogrula(string? search, Status? status, Priority? priority)

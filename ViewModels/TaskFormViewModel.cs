@@ -5,6 +5,10 @@ namespace WorkFlow.Mvc.ViewModels;
 
 public class TaskFormViewModel
 {
+    [StringLength(450)] public string? AssigneeId { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever]
+    public IReadOnlyList<ProjectUserViewModel> Assignees { get; set; } = [];
+    [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever] public string? CurrentUserId { get; set; }
     [Required(ErrorMessage = "Görev başlığı boş bırakılamaz.")]
     [StringLength(120, ErrorMessage = "Başlık en fazla 120 karakter olabilir.")]
     [Display(Name = "Başlık")]

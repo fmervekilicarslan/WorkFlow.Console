@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using WorkFlow.Mvc.Data;
 
@@ -63,7 +65,10 @@ internal static class TestDatabase
             var hasProjects = await existing.Database.SqlQueryRaw<bool>("SELECT to_regclass('public.\"Projects\"') IS NOT NULL AS \"Value\"").SingleAsync();
             if (hasProjects)
             {
-                await PrepareProjectCodeMigration(connection, Open);
+                var applied = await existing.Database.GetAppliedMigrationsAsync();
+                if (!applied.Contains("20261130084536_UseShortDefaultProjectCodes"))
+                    await PrepareProjectCodeMigration(connection, Open);
+                await PrepareCollaborationMigration(connection, Open);
                 return;
             }
         }
@@ -243,7 +248,7 @@ internal static class TestDatabase
                 var sequence = await Scalar(sequenceSnapshot);
                 var usersWithFixtures = await Scalar(usersSnapshot);
                 var membersWithFixtures = await Scalar(membersSnapshot);
-                using (var migrate = open()) await migrate.Database.MigrateAsync();
+                using (var migrate = open()) await migrate.GetService<IMigrator>().MigrateAsync("20261130084536_UseShortDefaultProjectCodes");
                 Check(await Scalar(taskSnapshot) == tasksWithFixtures, "all task fields, identifiers and permanent codes remain identical");
                 Check(await Scalar(projectSnapshot) == projectsWithFixtures, "all project fields except the designated display code remain identical");
                 Check(await Scalar(sequenceSnapshot) == sequence, "WF task sequence is unchanged");
@@ -254,7 +259,7 @@ internal static class TestDatabase
                 Check((await read.Projects.AsNoTracking().SingleAsync(p => p.Id == renamedId)).Code == renamedCode, "an explicitly renamed default project keeps its chosen code");
                 Check(!await read.Projects.AnyAsync(p => p.Code == "WF" && (!p.IsDefault || p.OwnerId == null)), "WF code belongs only to owned default projects");
                 Check(!await read.Projects.AnyAsync(p => p.IsDefault && p.OwnerId != null && p.Code.StartsWith("WFDEFAULT")), "generated legacy default codes are converted");
-                Check(!(await read.Database.GetPendingMigrationsAsync()).Any(), "all expected migrations are applied");
+                Check((await read.Database.GetAppliedMigrationsAsync()).Last() == "20261130084536_UseShortDefaultProjectCodes", "expected project code migration is applied before collaboration migration");
             }
             finally
             {
@@ -266,5 +271,99 @@ internal static class TestDatabase
         Check(await Scalar(projectSnapshot) == projectsBefore, "owned migration project fixtures are cleaned and original project metadata survives");
         Check(await Scalar(usersSnapshot) == usersBefore && await Scalar(membersSnapshot) == membersBefore, "owned account fixtures are cleaned and original accounts and memberships survive");
         Console.WriteLine($"{count} isolated project code migration preservation checks passed. No live migration was attempted.");
+    }
+
+    private static async Task PrepareCollaborationMigration(NpgsqlConnectionStringBuilder connection, Func<WorkFlowDbContext> open)
+    {
+        using (var current = open())
+        {
+            var pending = (await current.Database.GetPendingMigrationsAsync()).ToArray();
+            if (pending.Length == 0)
+            {
+                Console.WriteLine("PASS: No pending collaboration migration; existing isolated schema retained without fixture writes.");
+                return;
+            }
+            if (pending.Length != 1 || !pending[0].EndsWith("_AddProjectCollaboration", StringComparison.Ordinal)
+                || (await current.Database.GetAppliedMigrationsAsync()).LastOrDefault() != "20261130084536_UseShortDefaultProjectCodes")
+                throw new InvalidOperationException("Unexpected isolated migration path; refusing collaboration fixture writes.");
+        }
+        var count = 0;
+        void Check(bool ok, string label)
+        {
+            if (!ok) throw new InvalidOperationException("Collaboration migration " + label);
+            count++;
+            Console.WriteLine("PASS: Collaboration migration " + label);
+        }
+        await using var raw = new NpgsqlConnection(connection.ConnectionString);
+        await raw.OpenAsync();
+        async Task<string> Scalar(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, raw);
+            return (await command.ExecuteScalarAsync())?.ToString() ?? "";
+        }
+        const string tasksSql = "SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY \"Id\"),'[]')::text FROM \"Tasks\" t";
+        const string projectsSql = "SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY \"Id\"),'[]')::text FROM \"Projects\" p";
+        const string usersSql = "SELECT COALESCE(jsonb_agg(to_jsonb(u) ORDER BY \"Id\"),'[]')::text FROM \"AspNetUsers\" u";
+        const string sequenceSql = "SELECT last_value::text||':'||is_called::text FROM \"TaskCodeSequence\"";
+        var tasksOriginal = await Scalar(tasksSql);
+        var projectsOriginal = await Scalar(projectsSql);
+        var usersOriginal = await Scalar(usersSql);
+        await using (var owner = await TestAccount.Create(open))
+        await using (var viewer = await TestAccount.Create(open))
+        {
+            var marker = "COLLAB-MIGRATION-" + Guid.NewGuid().ToString("N");
+            var projectId = Guid.NewGuid();
+            var missingOwnerProjectId = Guid.NewGuid();
+            var prefix = "M" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
+            using (var setup = open())
+            {
+                setup.Projects.Add(new WorkFlow.Mvc.Models.Project(marker)
+                { Id = projectId, OwnerId = owner.UserId, Code = prefix, TaskCodePrefix = prefix });
+                setup.Projects.Add(new WorkFlow.Mvc.Models.Project(marker + " missing owner membership")
+                { Id = missingOwnerProjectId, OwnerId = owner.UserId, Code = prefix + "B", TaskCodePrefix = prefix + "B" });
+                setup.ProjectMembers.Add(new WorkFlow.Mvc.Models.ProjectMember
+                { ProjectId = projectId, UserId = viewer.UserId, Role = WorkFlow.Mvc.Models.ProjectRole.Viewer });
+                setup.ProjectMembers.Add(new WorkFlow.Mvc.Models.ProjectMember
+                { ProjectId = projectId, UserId = owner.UserId, Role = WorkFlow.Mvc.Models.ProjectRole.Member });
+                var task = new WorkFlow.Mvc.Models.TaskItem(marker + " owned", "Legacy content", WorkFlow.Mvc.Enums.Priority.Critical, WorkFlow.Mvc.Enums.Status.InProgress)
+                { ProjectId = projectId, DueDate = WorkFlow.Mvc.Services.TaskDates.ToUtc(new DateOnly(2028, 2, 29)) };
+                task.AssignOwner(owner.UserId);
+                task.AssignProjectCode(1, prefix);
+                var historical = new WorkFlow.Mvc.Models.TaskItem(marker + " unowned", "Historical task", WorkFlow.Mvc.Enums.Priority.Low, WorkFlow.Mvc.Enums.Status.Todo)
+                { ProjectId = projectId };
+                historical.AssignProjectCode(2, prefix);
+                setup.Tasks.AddRange(task, historical);
+                await setup.SaveChangesAsync();
+            }
+            try
+            {
+                var tasksBefore = await Scalar(tasksSql);
+                var projectsBefore = await Scalar(projectsSql);
+                var usersBefore = await Scalar(usersSql);
+                var sequenceBefore = await Scalar(sequenceSql);
+                using (var migrate = open()) await migrate.Database.MigrateAsync();
+                Check(await Scalar(tasksSql) == tasksBefore, "all original task fields, Guid, WF codes, creator, responsibility and timestamps are preserved");
+                Check(await Scalar(projectsSql) == projectsBefore, "all project fields and identifiers are preserved");
+                Check(await Scalar(usersSql) == usersBefore, "all Identity user fields are preserved");
+                Check(await Scalar(sequenceSql) == sequenceBefore, "global WF task sequence is preserved");
+                using var read = open();
+                Check(await read.ProjectMembers.AnyAsync(member => member.ProjectId == projectId && member.UserId == owner.UserId && member.Role == WorkFlow.Mvc.Models.ProjectRole.Owner), "legacy owner with Member role is corrected to Owner");
+                Check(await read.ProjectMembers.AnyAsync(member => member.ProjectId == missingOwnerProjectId && member.UserId == owner.UserId && member.Role == WorkFlow.Mvc.Models.ProjectRole.Owner), "legacy project owner receives missing Owner membership");
+                Check(await read.ProjectMembers.AnyAsync(member => member.ProjectId == projectId && member.UserId == viewer.UserId && member.Role == WorkFlow.Mvc.Models.ProjectRole.Viewer), "existing nonowner membership keeps its Viewer role");
+                Check(!await read.ProjectInvitations.AnyAsync(), "migration creates no fabricated invitations");
+                Check(!await read.Projects.AnyAsync(project => project.OwnerId != null && !project.Members.Any(member => member.UserId == project.OwnerId && member.Role == WorkFlow.Mvc.Models.ProjectRole.Owner)), "every existing owned project has its Owner membership");
+                Check(!new WorkFlow.Mvc.Services.TaskService(read, viewer).TumGorevleriGetir(marker, projectId: projectId).Any(task => task.OwnerId == null), "historical unowned task is not exposed through shared membership");
+                Check(!(await read.Database.GetPendingMigrationsAsync()).Any(), "complete collaboration schema is applied");
+            }
+            finally
+            {
+                using var cleanup = open();
+                await cleanup.Tasks.Where(task => task.ProjectId == projectId && task.Title.StartsWith(marker)).ExecuteDeleteAsync();
+            }
+        }
+        Check(await Scalar(tasksSql) == tasksOriginal, "owned task fixtures cleaned with every original task preserved");
+        Check(await Scalar(projectsSql) == projectsOriginal, "owned project fixtures cleaned with original projects preserved");
+        Check(await Scalar(usersSql) == usersOriginal, "owned Identity fixtures cleaned with original users preserved");
+        Console.WriteLine($"{count} isolated collaboration migration preservation checks passed. No live migration was attempted.");
     }
 }

@@ -1,5 +1,49 @@
 (() => {
     'use strict';
+    document.querySelectorAll('[data-assignee-picker]').forEach(picker => {
+        const search = picker.querySelector('[data-assignee-search]');
+        const select = picker.querySelector('[data-assignee-select]');
+        const assignSelf = picker.querySelector('[data-assign-self]');
+        const clear = picker.querySelector('[data-clear-assignee]');
+        search.hidden = false;
+        assignSelf.hidden = !Array.from(select.options).some(option => option.value && option.value === picker.dataset.currentUser);
+        clear.hidden = false;
+        search.addEventListener('input', () => {
+            const query = search.value.trim().toLocaleLowerCase('tr');
+            Array.from(select.options).forEach(option => { option.hidden = Boolean(option.value) && !option.dataset.search.toLocaleLowerCase('tr').includes(query); });
+        });
+        assignSelf.addEventListener('click', () => { select.value = picker.dataset.currentUser; select.dispatchEvent(new Event('change', { bubbles: true })); });
+        clear.addEventListener('click', () => { select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); });
+        const projectSelect = picker.closest('form')?.querySelector('[name="ProjectId"]');
+        const loadError = picker.querySelector('[data-assignee-load-error]');
+        let requestNumber = 0;
+        projectSelect?.addEventListener('change', async () => {
+            const request = ++requestNumber;
+            select.replaceChildren(new Option('Atanmamış', ''));
+            search.value = '';
+            assignSelf.hidden = true;
+            loadError.hidden = true;
+            select.disabled = true;
+            try {
+                const url = new URL(picker.dataset.membersUrl, window.location.origin);
+                if (projectSelect.value) url.searchParams.set('projectId', projectSelect.value);
+                const response = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                if (!response.ok) throw new Error('Members could not be loaded');
+                const members = await response.json();
+                if (request !== requestNumber) return;
+                members.forEach(member => {
+                    const option = new Option(member.name, member.userId);
+                    option.dataset.search = member.name;
+                    select.add(option);
+                });
+                assignSelf.hidden = !members.some(member => member.userId === picker.dataset.currentUser);
+            } catch {
+                if (request === requestNumber) loadError.hidden = false;
+            } finally {
+                if (request === requestNumber) select.disabled = false;
+            }
+        });
+    });
     const projectForm = document.querySelector('[data-project-form]');
     if (projectForm) {
         const color = projectForm.querySelector('[data-custom-color]');

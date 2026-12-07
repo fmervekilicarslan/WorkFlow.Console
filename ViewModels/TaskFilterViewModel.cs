@@ -5,6 +5,7 @@ namespace WorkFlow.Mvc.ViewModels;
 
 public sealed class TaskFilterViewModel
 {
+    [StringLength(450)] public string? AssigneeId { get; set; }
     [StringLength(200, ErrorMessage = "Arama en fazla 200 karakter olabilir.")]
     public string? Search { get; set; }
     [EnumDataType(typeof(Status), ErrorMessage = "Geçerli bir durum seçin.")]

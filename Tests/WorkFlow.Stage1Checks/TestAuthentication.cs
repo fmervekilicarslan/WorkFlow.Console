@@ -34,6 +34,10 @@ internal sealed class TestAccount : IAsyncDisposable, ICurrentUser
     public static async Task CleanupProjects(WorkFlowDbContext db, string[] userIds)
     {
         var projectIds = db.Projects.Where(p => p.OwnerId != null && userIds.Contains(p.OwnerId)).Select(p => p.Id);
+        var hasInvitations = await db.Database.SqlQueryRaw<bool>("SELECT to_regclass('public.\"ProjectInvitations\"') IS NOT NULL AS \"Value\"").SingleAsync();
+        if (hasInvitations)
+            await db.ProjectInvitations.Where(invitation => userIds.Contains(invitation.InviteeId)
+                || userIds.Contains(invitation.InvitedById) || projectIds.Contains(invitation.ProjectId)).ExecuteDeleteAsync();
         await db.ProjectMembers.Where(m => userIds.Contains(m.UserId) || projectIds.Contains(m.ProjectId)).ExecuteDeleteAsync();
         await db.Projects.Where(p => projectIds.Contains(p.Id)).ExecuteDeleteAsync();
     }

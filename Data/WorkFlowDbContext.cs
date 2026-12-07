@@ -9,6 +9,7 @@ public class WorkFlowDbContext(DbContextOptions<WorkFlowDbContext> options) : Id
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+    public DbSet<ProjectInvitation> ProjectInvitations => Set<ProjectInvitation>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,7 +38,22 @@ public class WorkFlowDbContext(DbContextOptions<WorkFlowDbContext> options) : Id
         {
             member.HasKey(item => new { item.ProjectId, item.UserId });
             member.HasOne(item => item.Project).WithMany(item => item.Members).HasForeignKey(item => item.ProjectId).OnDelete(DeleteBehavior.Restrict);
-            member.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Restrict);
+            member.HasOne(item => item.User).WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Restrict);
+            member.ToTable(table => table.HasCheckConstraint("CK_ProjectMembers_Role", "\"Role\" BETWEEN 0 AND 3"));
+        });
+        modelBuilder.Entity<ProjectInvitation>(invitation =>
+        {
+            invitation.HasKey(item => item.Id);
+            invitation.Property(item => item.Id).ValueGeneratedNever();
+            invitation.HasOne(item => item.Project).WithMany().HasForeignKey(item => item.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            invitation.HasOne(item => item.Invitee).WithMany().HasForeignKey(item => item.InviteeId).OnDelete(DeleteBehavior.Restrict);
+            invitation.HasOne(item => item.InvitedBy).WithMany().HasForeignKey(item => item.InvitedById).OnDelete(DeleteBehavior.Restrict);
+            invitation.HasIndex(item => new { item.ProjectId, item.InviteeId }).IsUnique().HasFilter("\"Status\" = 0");
+            invitation.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_ProjectInvitations_Status", "\"Status\" BETWEEN 0 AND 3");
+                table.HasCheckConstraint("CK_ProjectInvitations_Role", "\"Role\" BETWEEN 1 AND 3");
+            });
         });
         modelBuilder.Entity<TaskItem>(task =>
         {
@@ -48,7 +64,7 @@ public class WorkFlowDbContext(DbContextOptions<WorkFlowDbContext> options) : Id
             task.HasIndex(item => new { item.TaskCodePrefix, item.CodeNumber }).IsUnique();
             task.Property(item => item.TaskCodePrefix).HasMaxLength(32).IsRequired();
             task.HasOne(item => item.Project).WithMany().HasForeignKey(item => item.ProjectId).OnDelete(DeleteBehavior.Restrict);
-            task.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.AssigneeId).OnDelete(DeleteBehavior.Restrict);
+            task.HasOne(item => item.Assignee).WithMany().HasForeignKey(item => item.AssigneeId).OnDelete(DeleteBehavior.Restrict);
             task.Property(item => item.Id).ValueGeneratedNever();
             task.Property(item => item.Title).IsRequired().HasMaxLength(120);
             task.Property(item => item.Description).IsRequired().HasMaxLength(1000);
@@ -56,7 +72,7 @@ public class WorkFlowDbContext(DbContextOptions<WorkFlowDbContext> options) : Id
             task.Property(item => item.Status).HasConversion<int>().IsRequired();
             task.Property(item => item.CreatedDate).HasColumnType("timestamp with time zone").IsRequired();
             task.Property(item => item.DueDate).HasColumnType("timestamp with time zone");
-            task.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            task.HasOne(item => item.Creator).WithMany().HasForeignKey(item => item.OwnerId).OnDelete(DeleteBehavior.Restrict);
             task.HasIndex(item => item.OwnerId);
         });
     }

@@ -11,6 +11,10 @@ public class TaskItem
     public Project? Project { get; set; }
     public string TaskCodePrefix { get; set; } = "WF";
     public string? AssigneeId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public ApplicationUser? Assignee { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public ApplicationUser? Creator { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public ProjectPermissions Permissions => Project?.Permissions ?? new();
 
     public void AssignProjectCode(long number, string prefix)
     {
