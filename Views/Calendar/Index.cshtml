@@ -20,6 +20,7 @@
 }
 <div class="pen-mobile-context">Takvim</div>
 <div class="pen-heading"><div><p class="pen-eyebrow">@(Model.Project?.Name ?? "TÜM PROJELER")</p><h1>Takvim</h1><p>Son teslim tarihlerini bir arada gör.</p></div></div>
+@if (Model.Project is not null) { ViewData["ProjectTab"] = "calendar"; <partial name="_ProjectTabs" model="Model.Project" /> }
 <section class="pen-calendar-panel" data-calendar-view="@Model.ViewMode" aria-label="Görev takvimi">
     <div class="pen-calendar-toolbar">
         <div class="pen-calendar-navigation" aria-label="Tarih gezinmesi">

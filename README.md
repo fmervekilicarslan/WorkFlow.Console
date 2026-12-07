@@ -7,7 +7,7 @@ WorkFlow, kişisel projeleri ve görevleri planlamak için geliştirilmiş bir A
 | Alan | Neler yapabilirsiniz? |
 | --- | --- |
 | Başlangıç | Herkese açık ana sayfadan özellikleri inceleyebilir, kayıt olabilir veya giriş yapabilirsiniz. |
-| Projelerim | Ad, açıklama, benzersiz kod, renk ve simgeyle proje oluşturabilir ve düzenleyebilirsiniz. Proje ayrıntılarında ilerlemeyi ve durum sayaçlarını görebilir, projeyi arşivleyebilir ve yeniden etkinleştirebilirsiniz. |
+| Projelerim | Renk paleti, özel renk, ikon seçimi ve canlı önizlemeyle proje oluşturabilir veya düzenleyebilirsiniz. Genel Bakış, Liste, Pano ve Takvim sekmeleri arasında geçiş yapabilir, aktif ve arşivlenmiş projeleri ayrı inceleyebilirsiniz. |
 | Görev Listesi | Sol menüden tüm etkin projelerin görevlerini veya tek projenin görevlerini açabilirsiniz. Görev kodu, başlık veya açıklamayla arama yapabilir, durum, öncelik, sıralama ve sayfalama kullanabilirsiniz. |
 | Kanban | **Yapılacak**, **Devam ediyor** ve **Tamamlandı** sütunlarından görev açabilir ve kart taşıyabilirsiniz. Sürükle-bırak ve durum seçicisi PostgreSQL'e kaydeder; başarısız istekte kart eski sütununa döner. |
 | Takvim | Teslim tarihlerini pazartesi başlayan **Gün**, **Hafta** ve **Ay** görünümlerinde inceleyebilirsiniz. Yoğun günlerde ek görevler açılabilir. Tarihsiz görevler ayrı listelenir. |
@@ -15,7 +15,7 @@ WorkFlow, kişisel projeleri ve görevleri planlamak için geliştirilmiş bir A
 
 Arayüz Türkçedir, açık ve koyu temayı destekler ve mobil ekranlara uyarlanır. Takvim İstanbul yerel günlerini kullanır; teslim tarihleri PostgreSQL'de UTC olarak saklanır.
 
-Her görev bir projeye bağlıdır. Yeni görevde bir proje seçebilir veya varsayılan projeyi kullanabilirsiniz. Proje oluşturulurken görev kodu öneki belirlenir. Örneğin `BP` projesi `BP-001` ile başlar. Sonradan proje kodunu düzenlediğinizde görev öneki ve mevcut görev kodları korunur. Arşivlenen projelerin görevlerini Projelerim ekranından okuyabilirsiniz. Görev eklemek, düzenlemek, silmek veya durum değiştirmek için projeyi yeniden etkinleştirin.
+Her görev bir projeye bağlıdır. Yeni görevde bir proje seçebilir veya varsayılan projeyi kullanabilirsiniz. `WF` kodu her hesabın tek varsayılan projesine ayrılmıştır. Diğer proje kodları sistem genelinde benzersizdir. Proje oluşturulurken görev kodu öneki belirlenir. Örneğin `BP` projesi `BP-001` ile başlar. Sonradan proje kodunu düzenlediğinizde görev öneki ve mevcut görev kodları korunur. Arşivlenen projelerin görevlerini Projelerim ekranından okuyabilirsiniz. Görev eklemek, düzenlemek, silmek veya durum değiştirmek için projeyi yeniden etkinleştirin.
 
 ## Teknolojiler ve mimari
 

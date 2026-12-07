@@ -47,6 +47,14 @@ function Check($ok, $label) {
     if (-not $ok) { throw ('FAIL: ' + $label) }
     $script:passed++; Write-Output ('PASS: Browser ' + $label)
 }
+function WaitPage($path) {
+    Eval ('new Promise(resolve=>{function wait(){if(location.pathname===' + (ConvertTo-Json $path -Compress) + '&&document.readyState==="complete"&&document.querySelector("main"))document.fonts.ready.then(()=>resolve(true));else setTimeout(wait,30)}wait()})') | Out-Null
+}
+function SaveScreenshot($name) {
+    $capture = Cdp 'Page.captureScreenshot' @{format='png';captureBeyondViewport=$false}
+    $destination = Join-Path (Get-Location) ('.local-checkpoints/project-polish-' + $name + '.png')
+    [IO.File]::WriteAllBytes($destination, [Convert]::FromBase64String($capture.data))
+}
 try {
     for($i=0;$i -lt 30;$i++) {
         try { $targets=Invoke-RestMethod "http://127.0.0.1:$debugPort/json/list" -TimeoutSec 1; break } catch { Start-Sleep -Milliseconds 100 }
@@ -64,22 +72,74 @@ try {
             Eval ('document.querySelector(`[data-theme-choice="' + $theme + '"]`).click()') | Out-Null
             Check (Eval 'document.documentElement.scrollWidth<=innerWidth') "scoped task list fits $width px $theme"
             Check (Eval ('!!document.querySelector(`[data-list-task="' + $TaskId + '"]`)&&!document.querySelector(`[data-list-task="' + $OtherTaskId + '"]`)')) "task list excludes another project at $width px $theme"
+            Check (Eval 'document.querySelector("[data-project-tab=list]").getAttribute("aria-current")==="page"') "list project tab is selected at $width px $theme"
             Check (Eval ('[...document.querySelectorAll("[data-task-view]")].every(a=>new URL(a.href).searchParams.get("projectId")==="' + $ProjectId + '")')) "list and board links preserve selected project at $width px $theme"
             Eval 'document.querySelector("[data-task-view=board]").click()' | Out-Null
             Start-Sleep -Milliseconds 250
             Check (Eval ('new URL(location.href).searchParams.get("projectId")==="' + $ProjectId + '"&&!!document.querySelector(`[data-board-card][data-task-id="' + $TaskId + '"]`)&&!document.querySelector(`[data-board-card][data-task-id="' + $OtherTaskId + '"]`)')) "board navigation retains project scope at $width px $theme"
+            Check (Eval 'document.querySelector("[data-project-tab=board]").getAttribute("aria-current")==="page"') "board project tab is selected at $width px $theme"
             OpenPage ('/Calendar?view=month&date=2028-02-29&projectId=' + $ProjectId)
             Check (Eval 'document.documentElement.scrollWidth<=innerWidth') "scoped calendar contains page overflow at $width px $theme"
             Check (Eval ('document.querySelectorAll("[data-calendar-choice]").length===3&&[...document.querySelectorAll("[data-calendar-choice]")].every(a=>new URL(a.href).searchParams.get("projectId")==="' + $ProjectId + '")')) "calendar view links preserve project at $width px $theme"
+            Check (Eval 'document.querySelector("[data-project-tab=calendar]").getAttribute("aria-current")==="page"') "calendar project tab is selected at $width px $theme"
             OpenPage ('/Projects/Details/' + $ProjectId)
             Check (Eval 'document.documentElement.scrollWidth<=innerWidth&&!!document.querySelector("main h1")') "project details fits $width px $theme"
+            Check (Eval ('document.querySelectorAll("[data-project-tabs] [data-project-tab]").length===4&&document.querySelector("[data-project-tab=overview]").getAttribute("aria-current")==="page"&&[...document.querySelectorAll("[data-project-tabs] [data-project-tab]")].every(a=>a.dataset.projectTab==="overview"||new URL(a.href).searchParams.get("projectId")==="' + $ProjectId + '")')) "project tabs expose four scoped views at $width px $theme"
+            Check (Eval '!!document.querySelector("progress")&&getComputedStyle(document.querySelector("progress")).height!=="0px"') "project progress remains visible at $width px $theme"
             Check (Eval ('[...document.querySelectorAll("main a[href]")].filter(a=>["/Tasks","/Calendar"].includes(new URL(a.href).pathname)).every(a=>new URL(a.href).searchParams.get("projectId")==="' + $ProjectId + '")')) "project detail task links retain scope at $width px $theme"
             OpenPage '/Projects'
             Check (Eval 'document.documentElement.scrollWidth<=innerWidth&&!!document.querySelector("main h1")') "projects overview fits $width px $theme"
             OpenPage '/Projects/Create'
             Check (Eval 'document.documentElement.scrollWidth<=innerWidth&&!!document.querySelector("input[name=Name]")&&!!document.querySelector("input[name=Code]")&&!!document.querySelector("input[name=Color]")') "project form remains usable at $width px $theme"
+            if ($width -eq 1440) {
+                Check (Eval 'scrollY===0&&[document.querySelector(".pen-project-palette"),document.querySelector("[data-project-preview]")].every(element=>{if(!element)return false;const bounds=element.getBoundingClientRect();return bounds.width>0&&bounds.height>0&&bounds.top>=0&&bounds.bottom<=innerHeight})') "entire palette and live preview fit together without scrolling at 1440x900 $theme"
+            }
+            Check (Eval 'document.querySelectorAll("[data-color-option]").length>=6&&document.querySelectorAll("input[name=Icon][type=radio]").length===6&&![...document.querySelectorAll("input[name=Icon][type=radio]")].some(r=>!r.closest("label").querySelector("svg use"))&&!document.querySelector("input[type=color],select[name=Icon]")') "palette and six visual icon choices render at $width px $theme"
+            Check (Eval '(()=>{const swatch=document.querySelector("[data-color-option]");swatch.click();return document.querySelector("input[name=Color]").value.toUpperCase()===swatch.dataset.colorOption.toUpperCase()})()') "palette selection updates submitted color at $width px $theme"
+            Check (Eval '(()=>{const color=document.querySelector("[data-custom-color]");color.value="#123ABC";color.dispatchEvent(new Event("input",{bubbles:true}));const icon=document.querySelector("input[name=Icon][value=book]");icon.click();const preview=document.querySelector("[data-project-preview]");return preview&&preview.querySelector("use").getAttribute("href").endsWith("book")&&getComputedStyle(preview).getPropertyValue("--project-color").trim().toUpperCase()==="#123ABC"})()') "custom color and icon update the live preview at $width px $theme"
+            if ($width -eq 1440 -and $theme -eq 'light') { SaveScreenshot 'form-desktop-light' }
+            if ($width -eq 320 -and $theme -eq 'dark') { SaveScreenshot 'form-mobile-dark' }
         }
     }
+    OpenPage ('/Projects/Edit/' + $ProjectId)
+    Check (Eval '!!document.querySelector("input[name=Icon]:checked")&&!!document.querySelector("[data-project-preview] svg use")') 'edit form loads its persisted visual selection'
+    Eval 'window.qaOriginalIcon=document.querySelector("input[name=Icon]:checked").value;document.querySelector("input[name=Icon]:checked").focus()' | Out-Null
+    Cdp 'Input.dispatchKeyEvent' @{type='keyDown';key='ArrowRight';code='ArrowRight';windowsVirtualKeyCode=39} | Out-Null
+    Cdp 'Input.dispatchKeyEvent' @{type='keyUp';key='ArrowRight';code='ArrowRight';windowsVirtualKeyCode=39} | Out-Null
+    Check (Eval 'document.activeElement.name==="Icon"&&document.querySelector("input[name=Icon]:checked").value!==window.qaOriginalIcon') 'native icon radios support real arrow-key selection'
+    Eval 'document.querySelector("[data-custom-color]").value="#18A57B";document.querySelector("[data-custom-color]").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("input[name=Icon][value=book]").click();document.querySelector("[data-project-form]").requestSubmit()' | Out-Null
+    Start-Sleep -Milliseconds 200
+    WaitPage ('/Projects/Details/' + $ProjectId)
+    OpenPage ('/Projects/Edit/' + $ProjectId)
+    Check (Eval 'document.querySelector("input[name=Color]").value.toUpperCase()==="#18A57B"&&document.querySelector("input[name=Icon]:checked").value==="book"') 'visual edit selection persists after a normal browser form submission'
+    OpenPage '/Projects/Create'
+    $browserCode = 'Q' + [Guid]::NewGuid().ToString('N').Substring(0,12).ToUpperInvariant()
+    Eval ('document.querySelector("input[name=Name]").value="Browser visual project";document.querySelector("input[name=Code]").value="' + $browserCode + '";document.querySelector("[data-color-option]").click();document.querySelector("input[name=Icon][value=rocket]").click();document.querySelector("[data-project-form]").requestSubmit()') | Out-Null
+    Start-Sleep -Milliseconds 250
+    Eval 'new Promise(resolve=>{function wait(){if(location.pathname.startsWith("/Projects/Details/")&&document.readyState==="complete")resolve(true);else setTimeout(wait,30)}wait()})' | Out-Null
+    $browserProjectId = Eval 'location.pathname.split("/").pop()'
+    Check ($browserProjectId -match '^[a-f0-9-]{36}$') 'visual create submits a project through the normal browser form'
+    OpenPage ('/Projects/Edit/' + $browserProjectId)
+    Check (Eval 'document.querySelector("input[name=Icon]:checked").value==="rocket"&&document.querySelector("input[name=Color]").value.startsWith("#")') 'created project reloads its selected color and icon'
+    OpenPage ('/Projects/Details/' + $browserProjectId)
+    Eval 'document.querySelector("form[action*=Archive]").requestSubmit()' | Out-Null
+    Start-Sleep -Milliseconds 250
+    WaitPage ('/Projects/Details/' + $browserProjectId)
+    Check (Eval ('!document.querySelector(`[data-project-active] [data-project-id="' + $browserProjectId + '"]`)&&!!document.querySelector(`[data-project-archived] [data-project-id="' + $browserProjectId + '"]`)')) 'archived project is separated from active sidebar projects'
+    Check (Eval 'document.querySelectorAll("[data-project-tabs] [data-project-tab]").length===4&&!!document.querySelector("form[action*=Restore]")') 'archived overview retains readable project tabs and restore control'
+    OpenPage ('/Projects/Details/' + $ProjectId)
+    Cdp 'Emulation.setDeviceMetricsOverride' @{width=1440;height=900;deviceScaleFactor=1;mobile=$false} | Out-Null
+    Check (Eval ('(()=>{const item=document.querySelector(`[data-project-active] [data-project-id="' + $ProjectId + '"]`);return item&&item.querySelector("svg use")&&item.getAttribute("aria-current")==="page"&&item.textContent.trim().length>0})()')) 'active sidebar project has an icon, label and current-page state'
+    SaveScreenshot 'overview-desktop'
+    Cdp 'Emulation.setScriptExecutionDisabled' @{value=$true} | Out-Null
+    OpenPage ('/Projects/Edit/' + $ProjectId)
+    Check (Eval 'document.querySelector("input[name=Color]").type==="text"&&document.querySelectorAll("input[name=Icon][type=radio]").length===6') 'color text and visual icon controls remain usable without JavaScript'
+    Eval 'document.querySelector("input[name=Color]").value="#2468AC";document.querySelector("input[name=Icon][value=star]").checked=true;document.querySelector("[data-project-form]").requestSubmit()' | Out-Null
+    Start-Sleep -Milliseconds 250
+    WaitPage ('/Projects/Details/' + $ProjectId)
+    Cdp 'Emulation.setScriptExecutionDisabled' @{value=$false} | Out-Null
+    OpenPage ('/Projects/Edit/' + $ProjectId)
+    Check (Eval 'document.querySelector("input[name=Color]").value.toUpperCase()==="#2468AC"&&document.querySelector("input[name=Icon]:checked").value==="star"') 'normal form submission persists custom color and icon without JavaScript'
     Write-Output "$script:passed project browser checks passed. Real Chrome DOM and navigation; viewport emulation."
 } finally {
     $socket.Dispose()

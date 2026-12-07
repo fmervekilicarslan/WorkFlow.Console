@@ -290,7 +290,8 @@ namespace WorkFlow.Mvc.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"Code\" <> 'WF'");
 
                     b.HasIndex("OwnerId")
                         .IsUnique()
@@ -300,7 +301,10 @@ namespace WorkFlow.Mvc.Migrations
                         .IsUnique()
                         .HasFilter("NOT \"IsDefault\"");
 
-                    b.ToTable("Projects");
+                    b.ToTable("Projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_Projects_Code", "\"Code\" = upper(\"Code\") AND (\"Code\" <> 'WF' OR (\"IsDefault\" AND \"OwnerId\" IS NOT NULL))");
+                        });
                 });
 
             modelBuilder.Entity("WorkFlow.Mvc.Models.ProjectMember", b =>

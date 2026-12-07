@@ -26,7 +26,9 @@ public class WorkFlowDbContext(DbContextOptions<WorkFlowDbContext> options) : Id
             project.Property(item => item.TaskCodePrefix).HasMaxLength(32).IsRequired();
             project.Property(item => item.Color).HasMaxLength(7).IsRequired();
             project.Property(item => item.Icon).HasMaxLength(24).IsRequired();
-            project.HasIndex(item => item.Code).IsUnique();
+            project.HasIndex(item => item.Code).IsUnique().HasFilter("\"Code\" <> 'WF'");
+            project.ToTable(table => table.HasCheckConstraint("CK_Projects_Code",
+                "\"Code\" = upper(\"Code\") AND (\"Code\" <> 'WF' OR (\"IsDefault\" AND \"OwnerId\" IS NOT NULL))"));
             project.HasIndex(item => item.TaskCodePrefix).IsUnique().HasFilter("NOT \"IsDefault\"");
             project.HasIndex(item => item.OwnerId).IsUnique().HasFilter("\"IsDefault\" AND \"OwnerId\" IS NOT NULL");
             project.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.OwnerId).OnDelete(DeleteBehavior.Restrict);

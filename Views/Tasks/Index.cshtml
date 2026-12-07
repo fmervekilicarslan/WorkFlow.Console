@@ -28,6 +28,7 @@
     <div><p class="pen-eyebrow">@(Model.Project?.Name ?? "TÜM PROJELER")</p><h1>Her görev, bir adım ileri.</h1><p>Görevlerini tek bir yerden takip et ve güncel tut.</p></div>
     @if (Model.Project?.IsArchived != true) { <a class="pen-button pen-primary" asp-action="Create" asp-route-projectId="@Model.Project?.Id"><partial name="_PenIcon" model='"plus"' />Yeni Görev</a> }
 </div>
+@if (Model.Project is not null) { ViewData["ProjectTab"] = isBoard ? "board" : "list"; <partial name="_ProjectTabs" model="Model.Project" /> }
 <partial name="_PenFeedback" />
 <section class="pen-summary" aria-label="Tüm görevlerin özeti">
     <div><span class="pen-metric-icon total"><partial name="_PenIcon" model='"layers"' /></span><div><strong>@Model.Summary.Total</strong><span>Toplam görev</span></div></div>

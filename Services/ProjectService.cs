@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -50,8 +48,16 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
         var project = LockOwned(id);
         if (project is null) return false;
         code = code.Trim().ToUpperInvariant();
-        if (code != project.Code) CheckReservedCode(code);
-        CheckCode(code, id);
+        if (code == "WF")
+        {
+            if (!project.IsDefault || project.OwnerId is null)
+                throw new GecersizGorevException("WF kodu yalnız varsayılan proje için kullanılabilir.");
+        }
+        else
+        {
+            if (code != project.Code) CheckReservedCode(code);
+            CheckCode(code, id);
+        }
         project.Name = name.Trim();
         project.Description = description?.Trim() ?? string.Empty;
         project.Code = code;
@@ -82,10 +88,9 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
         var project = OwnedProjects().SingleOrDefault(item => item.IsDefault);
         if (project is null)
         {
-            var hash = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(userId)));
             project = new Project("Görevlerim")
             {
-                OwnerId = userId, IsDefault = true, Code = "WFDEFAULT" + hash[..20], TaskCodePrefix = "WF"
+                OwnerId = userId, IsDefault = true, Code = "WF", TaskCodePrefix = "WF"
             };
             project.Members.Add(new ProjectMember { ProjectId = project.Id, UserId = userId, Role = ProjectRole.Owner });
             db.Projects.Add(project);
@@ -112,8 +117,8 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 120 || description?.Length > 1000)
             throw new GecersizGorevException("Proje adı ve açıklamasını kontrol edin.");
         if (string.IsNullOrWhiteSpace(code) || !Regex.IsMatch(code.Trim().ToUpperInvariant(), "^[A-Z][A-Z0-9]{1,31}$") ||
-            code.Trim().Equals("WF", StringComparison.OrdinalIgnoreCase) || code.Trim().Equals("WFLEGACY", StringComparison.OrdinalIgnoreCase))
-            throw new GecersizGorevException("Proje kodu 2–32 harf veya rakam içermeli ve harfle başlamalıdır. WF kodu ayrılmıştır.");
+            code.Trim().Equals("WFLEGACY", StringComparison.OrdinalIgnoreCase))
+            throw new GecersizGorevException("Proje kodu 2–32 harf veya rakam içermeli ve harfle başlamalıdır.");
         if (color is null || !Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$") ||
             icon is not ("folder" or "briefcase" or "code" or "star" or "rocket" or "book"))
             throw new GecersizGorevException("Geçerli bir proje rengi ve simgesi seçin.");
@@ -129,7 +134,7 @@ public class ProjectService(WorkFlowDbContext db, ICurrentUser currentUser) : IP
 
     private static void CheckReservedCode(string code)
     {
-        if (code.StartsWith("WFDEFAULT", StringComparison.Ordinal) || code == "WFLEGACY")
+        if (code.StartsWith("WFDEFAULT", StringComparison.Ordinal) || code is "WF" or "WFLEGACY")
             throw new GecersizGorevException("Bu proje kodu sistem tarafından ayrılmıştır.");
     }
 

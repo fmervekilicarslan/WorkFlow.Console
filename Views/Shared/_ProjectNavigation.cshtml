@@ -1,6 +1,24 @@
 @model IEnumerable<WorkFlow.Mvc.Models.Project>
-@{ var selected = ViewData["SelectedProject"] as WorkFlow.Mvc.Models.Project; }
-<details class="pen-project-navigation">
-    <summary aria-label="Proje seçimi">@(selected?.Name ?? "Tüm görevler")</summary>
-    <div class="pen-project-navigation-list"><a asp-controller="Tasks" asp-action="Index" aria-current="@(selected is null ? "true" : null)">Tüm görevler</a>@foreach (var project in Model.Where(project => !project.IsArchived || project.Id == selected?.Id)) { <a asp-controller="Tasks" asp-action="Index" asp-route-projectId="@project.Id" aria-current="@(selected?.Id == project.Id ? "true" : null)"><span class="pen-project-dot" style="--project-color:@project.Color" aria-hidden="true"></span>@project.Name@(project.IsArchived ? " (Arşiv)" : "")</a> }</div>
-</details>
+@{ var selected = ViewData["SelectedProject"] as WorkFlow.Mvc.Models.Project; var page = ViewData["PenPage"] as string; }
+<div class="pen-project-navigation" data-project-navigation>
+    <p class="pen-menu-label">PROJELER</p>
+    <div class="pen-project-navigation-list" data-project-active>
+        <a asp-controller="Tasks" asp-action="Index" aria-current="@(selected is null && page is "index" or "calendar" ? "page" : null)"><partial name="_PenIcon" model='"layers"' /><span>Tüm görevler</span></a>
+        @foreach (var project in Model.Where(project => !project.IsArchived))
+        {
+            <a asp-controller="Projects" asp-action="Details" asp-route-id="@project.Id" data-project-id="@project.Id" title="@project.Name" aria-current="@(selected?.Id == project.Id ? "page" : null)"><span class="pen-project-nav-icon" style="--project-color:@project.Color"><partial name="_PenIcon" model="project.Icon" /></span><span>@project.Name</span></a>
+        }
+    </div>
+    @if (Model.Any(project => project.IsArchived))
+    {
+        <details class="pen-project-archive" data-project-archived open="@(selected?.IsArchived == true)">
+            <summary>Arşivlenen projeler</summary>
+            <div class="pen-project-navigation-list">
+                @foreach (var project in Model.Where(project => project.IsArchived))
+                {
+                    <a asp-controller="Projects" asp-action="Details" asp-route-id="@project.Id" data-project-id="@project.Id" title="@project.Name" aria-current="@(selected?.Id == project.Id ? "page" : null)"><span class="pen-project-nav-icon" style="--project-color:@project.Color"><partial name="_PenIcon" model="project.Icon" /></span><span>@project.Name</span></a>
+                }
+            </div>
+        </details>
+    }
+</div>

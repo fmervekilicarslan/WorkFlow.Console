@@ -53,6 +53,23 @@ internal static class MultiProjectChecks
                     catch (GecersizGorevException) { duplicateRejected = true; }
                 }
                 Check(duplicateRejected, "duplicate normalized project code is rejected across users");
+                var defaults = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+                {
+                    using var concurrent = open();
+                    return new ProjectService(concurrent, a).GetOrCreateDefault();
+                })));
+                var otherDefault = new ProjectService(db, b).GetOrCreateDefault();
+                Check(defaults.Select(p => p.Id).Distinct().Count() == 1 && defaults.All(p => p.Code == "WF")
+                    && otherDefault.Code == "WF" && otherDefault.Id != defaults[0].Id, "concurrent default creation keeps one WF project per owner");
+                var wfRejected = false;
+                using (var reserved = open())
+                {
+                    try { new ProjectService(reserved, a).Create("Reserved", "", "wf", "#7864D9", "folder"); }
+                    catch (GecersizGorevException) { wfRejected = true; }
+                }
+                Check(wfRejected, "WF is reserved against nondefault project creation");
+                Check(projects.Update(defaults[0].Id, "Görevlerim", "", "wf", "#7864D9", "folder")
+                    && projects.GetProject(defaults[0].Id)?.Code == "WF", "default project edit accepts normalized WF without conflicting with another owner");
                 var primary = new TaskItem(marker + " primary", "", Priority.Critical, Status.Todo)
                     { DueDate = TaskDates.ToUtc(new DateOnly(2028, 2, 29)) };
                 tasks.GorevEkle(primary, project.Id);

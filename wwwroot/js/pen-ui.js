@@ -1,5 +1,29 @@
 (() => {
     'use strict';
+    const projectForm = document.querySelector('[data-project-form]');
+    if (projectForm) {
+        const color = projectForm.querySelector('[data-custom-color]');
+        const preview = projectForm.querySelector('[data-project-preview]');
+        const previewIcon = projectForm.querySelector('[data-preview-icon]');
+        const previewName = projectForm.querySelector('[data-preview-name]');
+        const name = projectForm.querySelector('[name="Name"]');
+        const colorButtons = projectForm.querySelectorAll('[data-color-option]');
+        const refreshPreview = () => {
+            const value = color.value.trim();
+            if (/^#[0-9a-f]{6}$/i.test(value)) preview.style.setProperty('--project-color', value);
+            colorButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.colorOption.toUpperCase() === value.toUpperCase())));
+            const icon = projectForm.querySelector('[name="Icon"]:checked');
+            if (icon) previewIcon.setAttribute('href', '#pen-' + icon.value);
+            previewName.textContent = name.value.trim() || 'Proje adı';
+        };
+        colorButtons.forEach(button => button.addEventListener('click', () => {
+            color.value = button.dataset.colorOption;
+            refreshPreview();
+        }));
+        projectForm.addEventListener('input', refreshPreview);
+        projectForm.addEventListener('change', refreshPreview);
+        refreshPreview();
+    }
     const themeButtons = document.querySelectorAll('[data-theme-choice]');
     const themeSelectors = document.querySelectorAll('[data-theme-selector]');
     const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');

@@ -26,6 +26,45 @@
 .pen-sidebar-note p { margin: 0; font-size: 12px; line-height: 1.65; }
 .pen-sidebar > small { margin-top: 16px; color: var(--pen-text); font-size: 10px; }
 .pen-project-navigation { margin: 22px 0 12px; min-width: 0; }
+.pen-project-navigation .pen-menu-label { margin: 0 0 6px; }
+.pen-project-nav-icon { color: var(--project-color); flex: 0 0 26px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--project-color) 15%, transparent); }
+.pen-project-nav-icon .pen-icon { width: 17px; height: 17px; }
+.pen-project-navigation-list a > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pen-project-archive { margin-top: 8px; }
+.pen-project-archive summary { font-size: 12px; }
+.pen-project-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--pen-line); margin: 0 0 24px; }
+.pen-project-tabs a { flex: 0 0 auto; color: var(--pen-text); padding: 11px 15px; border-bottom: 2px solid transparent; font-weight: 500; }
+.pen-project-tabs a[aria-current="page"] { color: var(--pen-purple); border-color: var(--pen-purple); }
+.pen-project-form-card { max-width: 740px; }
+.pen-project-form-card .pen-form-fields { gap: 16px; }
+.pen-project-identity { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pen-project-form-card .pen-field textarea { min-height: 80px; }
+.pen-project-appearance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.pen-project-appearance fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pen-project-appearance legend { color: var(--pen-ink); font-weight: 600; margin-bottom: 10px; }
+.pen-project-palette, .pen-icon-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.pen-color-option { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: var(--swatch); color: white; cursor: pointer; }
+.pen-color-option .pen-icon { width: 16px; height: 16px; visibility: hidden; }
+.pen-color-option[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pen-app-ring, #8b83ed); border-color: white; }
+.pen-color-option[aria-pressed="true"] .pen-icon { visibility: visible; }
+.pen-custom-color { margin-top: 12px; }
+.pen-custom-color input { max-width: 160px; }
+.pen-icon-option { cursor: pointer; position: relative; }
+.pen-icon-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pen-icon-option > span { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--pen-line); border-radius: 8px; color: var(--pen-text); }
+.pen-icon-option input:checked + span { border-color: var(--pen-purple); color: var(--pen-purple); background: #eef0ff; }
+.pen-icon-option input:focus-visible + span { outline: 2px solid #8078ee; outline-offset: 3px; }
+.pen-project-preview { display: flex; align-items: center; gap: 12px; padding: 13px; border: 1px solid var(--pen-line); border-radius: 9px; min-width: 0; }
+.pen-project-preview > span:last-child { display: grid; min-width: 0; }
+.pen-project-preview small { color: var(--pen-text); }
+.pen-project-preview strong { overflow-wrap: anywhere; }
+.pen-project-overview progress { appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: #eeedff; }
+.pen-project-overview progress::-webkit-progress-bar { background: #eeedff; border-radius: 99px; }
+.pen-project-overview progress::-webkit-progress-value { background: var(--pen-purple); border-radius: 99px; }
+.pen-project-overview progress::-moz-progress-bar { background: var(--pen-purple); border-radius: 99px; }
+html[data-theme="dark"] .pen-app .pen-icon-option input:checked + span { background: #454173; color: white; }
+html[data-theme="dark"] .pen-app .pen-project-overview progress, html[data-theme="dark"] .pen-app .pen-project-overview progress::-webkit-progress-bar { background: #343c59; }
+@media (max-width: 600px) { .pen-project-appearance, .pen-project-identity { grid-template-columns: 1fr; } .pen-project-tabs a { padding: 11px 12px; } }
 .pen-project-navigation summary { cursor: pointer; padding: 10px 12px; border: 1px solid var(--pen-line); border-radius: 7px; color: var(--pen-ink); overflow-wrap: anywhere; }
 .pen-project-navigation-list { display: grid; gap: 2px; padding-top: 5px; max-height: 210px; overflow-y: auto; }
 .pen-sidebar .pen-project-navigation-list a, .pen-project-navigation-list a { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 10px; border-radius: 6px; color: var(--pen-text); overflow-wrap: anywhere; }

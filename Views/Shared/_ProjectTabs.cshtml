@@ -1,0 +1,8 @@
+@model WorkFlow.Mvc.Models.Project
+@{ var current = ViewData["ProjectTab"] as string; }
+<nav class="pen-project-tabs" aria-label="Proje görünümleri" data-project-tabs>
+    <a asp-controller="Projects" asp-action="Details" asp-route-id="@Model.Id" data-project-tab="overview" aria-current="@(current == "overview" ? "page" : null)">Genel Bakış</a>
+    <a asp-controller="Tasks" asp-action="Index" asp-route-projectId="@Model.Id" asp-route-view="list" data-project-tab="list" aria-current="@(current == "list" ? "page" : null)">Liste</a>
+    <a asp-controller="Tasks" asp-action="Index" asp-route-projectId="@Model.Id" asp-route-view="board" data-project-tab="board" aria-current="@(current == "board" ? "page" : null)">Pano</a>
+    <a asp-controller="Calendar" asp-action="Index" asp-route-projectId="@Model.Id" data-project-tab="calendar" aria-current="@(current == "calendar" ? "page" : null)">Takvim</a>
+</nav>

@@ -232,7 +232,7 @@ internal static class AuthenticationChecks
             {
                 taskA.ProjectId = new ProjectService(db, new TestCurrentUser(ownerA)).GetOrCreateDefault().Id;
                 taskB.ProjectId = new ProjectService(db, new TestCurrentUser(ownerB)).GetOrCreateDefault().Id;
-                db.Projects.Add(new Project { Id = quarantineId, Name = marker, Code = "Q" + quarantineId.ToString("N")[..20], TaskCodePrefix = "WF", IsDefault = true });
+                db.Projects.Add(new Project { Id = quarantineId, Name = marker, Code = "Q" + quarantineId.ToString("N")[..20].ToUpperInvariant(), TaskCodePrefix = "WF", IsDefault = true });
                 legacy.ProjectId = quarantineId;
                 db.Tasks.AddRange(taskA, taskB, legacy); await db.SaveChangesAsync();
             }

@@ -11,7 +11,7 @@
         @if (projects.Count == 0) { <p class="pen-project-empty">@(archived ? "Arşivlenmiş proje yok." : "Henüz aktif proje yok.")</p> }
         else { <div class="pen-project-grid">@foreach (var project in projects) {
             <a class="pen-project-card" asp-action="Details" asp-route-id="@project.Id">
-                <span class="pen-project-mark" style="--project-color:@project.Color" aria-hidden="true">@(project.Icon switch { "briefcase" => "▣", "code" => "⌘", "star" => "★", "rocket" => "✦", "book" => "▤", _ => "▰" })</span>
+                <span class="pen-project-mark" style="--project-color:@project.Color" aria-hidden="true"><partial name="_PenIcon" model="project.Icon" /></span>
                 <span class="pen-project-card-body"><strong>@project.Name</strong><span class="pen-project-code">@project.Code @(project.IsDefault ? "· Varsayılan" : "")</span><span class="pen-project-description">@(string.IsNullOrWhiteSpace(project.Description) ? "Açıklama eklenmemiş." : project.Description)</span></span>
                 <span class="pen-project-arrow" aria-hidden="true">→</span>
             </a>

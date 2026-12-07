@@ -58,6 +58,15 @@ internal static class TestDatabase
     {
         var connection = await VerifiedConnection();
         WorkFlowDbContext Open() => new(new DbContextOptionsBuilder<WorkFlowDbContext>().UseNpgsql(connection.ConnectionString).Options);
+        using (var existing = Open())
+        {
+            var hasProjects = await existing.Database.SqlQueryRaw<bool>("SELECT to_regclass('public.\"Projects\"') IS NOT NULL AS \"Value\"").SingleAsync();
+            if (hasProjects)
+            {
+                await PrepareProjectCodeMigration(connection, Open);
+                return;
+            }
+        }
         var count = 0;
         void Check(bool ok, string label) { if (!ok) throw new InvalidOperationException(label); count++; Console.WriteLine("PASS: Test migration " + label); }
         await using var raw = new NpgsqlConnection(connection.ConnectionString); await raw.OpenAsync();
@@ -167,5 +176,95 @@ internal static class TestDatabase
             Check(await Scalar(SnapshotSql) == original, "owned migration fixture cleaned; all original task fields preserved");
         }
         Console.WriteLine($"{count} isolated migration preservation checks passed. No live migration was attempted.");
+    }
+
+    private static async Task PrepareProjectCodeMigration(NpgsqlConnectionStringBuilder connection, Func<WorkFlowDbContext> open)
+    {
+        using (var current = open())
+        {
+            if (!(await current.Database.GetPendingMigrationsAsync()).Any())
+            {
+                Console.WriteLine("PASS: No pending test migration; existing project schema retained without fixture writes.");
+                return;
+            }
+        }
+        var count = 0;
+        void Check(bool ok, string label)
+        {
+            if (!ok) throw new InvalidOperationException(label);
+            count++;
+            Console.WriteLine("PASS: Project code migration " + label);
+        }
+        await using var raw = new NpgsqlConnection(connection.ConnectionString);
+        await raw.OpenAsync();
+        async Task<string> Scalar(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, raw);
+            return (await command.ExecuteScalarAsync())?.ToString() ?? "";
+        }
+        const string taskSnapshot = "SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.\"Id\"), '[]'::jsonb)::text FROM \"Tasks\" t";
+        const string projectSnapshot = "SELECT COALESCE(jsonb_agg(to_jsonb(p)-'Code' ORDER BY p.\"Id\"), '[]'::jsonb)::text FROM \"Projects\" p";
+        const string sequenceSnapshot = "SELECT last_value::text || ':' || is_called::text FROM \"TaskCodeSequence\"";
+        const string usersSnapshot = "SELECT COALESCE(jsonb_agg(to_jsonb(u) ORDER BY u.\"Id\"), '[]'::jsonb)::text FROM \"AspNetUsers\" u";
+        const string membersSnapshot = "SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.\"ProjectId\", m.\"UserId\"), '[]'::jsonb)::text FROM \"ProjectMembers\" m";
+        var tasksBefore = await Scalar(taskSnapshot);
+        var projectsBefore = await Scalar(projectSnapshot);
+        var usersBefore = await Scalar(usersSnapshot);
+        var membersBefore = await Scalar(membersSnapshot);
+        await using (var a = await TestAccount.Create(open))
+        await using (var b = await TestAccount.Create(open))
+        await using (var c = await TestAccount.Create(open))
+        {
+            var marker = "WF-CODE-MIGRATION-" + Guid.NewGuid().ToString("N");
+            var firstId = Guid.NewGuid();
+            var secondId = Guid.NewGuid();
+            var renamedId = Guid.NewGuid();
+            var renamedCode = "RENAMED" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
+            using (var setup = open())
+            {
+                setup.Projects.AddRange(
+                    new WorkFlow.Mvc.Models.Project(marker) { Id = firstId, OwnerId = a.UserId, IsDefault = true, Code = "WFDEFAULT" + Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(a.UserId)))[..20], TaskCodePrefix = "WF" },
+                    new WorkFlow.Mvc.Models.Project(marker + " second") { Id = secondId, OwnerId = b.UserId, IsDefault = true, Code = "WFDEFAULT" + Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(b.UserId)))[..20], TaskCodePrefix = "WF" },
+                    new WorkFlow.Mvc.Models.Project(marker + " renamed") { Id = renamedId, OwnerId = c.UserId, IsDefault = true, Code = renamedCode, TaskCodePrefix = "WF" });
+                await setup.SaveChangesAsync();
+                foreach (var (owner, projectId) in new[] { (a.UserId, firstId), (b.UserId, secondId) })
+                {
+                    var task = new WorkFlow.Mvc.Models.TaskItem(marker, "Preserve every task field", WorkFlow.Mvc.Enums.Priority.Critical, WorkFlow.Mvc.Enums.Status.InProgress)
+                    { ProjectId = projectId, DueDate = WorkFlow.Mvc.Services.TaskDates.ToUtc(new DateOnly(2028, 2, 29)) };
+                    task.AssignOwner(owner);
+                    setup.Tasks.Add(task);
+                }
+                await setup.SaveChangesAsync();
+            }
+            try
+            {
+                var tasksWithFixtures = await Scalar(taskSnapshot);
+                var projectsWithFixtures = await Scalar(projectSnapshot);
+                var sequence = await Scalar(sequenceSnapshot);
+                var usersWithFixtures = await Scalar(usersSnapshot);
+                var membersWithFixtures = await Scalar(membersSnapshot);
+                using (var migrate = open()) await migrate.Database.MigrateAsync();
+                Check(await Scalar(taskSnapshot) == tasksWithFixtures, "all task fields, identifiers and permanent codes remain identical");
+                Check(await Scalar(projectSnapshot) == projectsWithFixtures, "all project fields except the designated display code remain identical");
+                Check(await Scalar(sequenceSnapshot) == sequence, "WF task sequence is unchanged");
+                Check(await Scalar(usersSnapshot) == usersWithFixtures && await Scalar(membersSnapshot) == membersWithFixtures, "Identity accounts and project memberships remain identical");
+                using var read = open();
+                var projects = await read.Projects.AsNoTracking().Where(p => p.Id == firstId || p.Id == secondId).ToListAsync();
+                Check(projects.Count == 2 && projects.All(p => p.Code == "WF" && p.TaskCodePrefix == "WF" && p.IsDefault), "two owners retain separate default projects sharing WF");
+                Check((await read.Projects.AsNoTracking().SingleAsync(p => p.Id == renamedId)).Code == renamedCode, "an explicitly renamed default project keeps its chosen code");
+                Check(!await read.Projects.AnyAsync(p => p.Code == "WF" && (!p.IsDefault || p.OwnerId == null)), "WF code belongs only to owned default projects");
+                Check(!await read.Projects.AnyAsync(p => p.IsDefault && p.OwnerId != null && p.Code.StartsWith("WFDEFAULT")), "generated legacy default codes are converted");
+                Check(!(await read.Database.GetPendingMigrationsAsync()).Any(), "all expected migrations are applied");
+            }
+            finally
+            {
+                using var cleanup = open();
+                await cleanup.Tasks.Where(t => (t.OwnerId == a.UserId || t.OwnerId == b.UserId) && t.Title == marker).ExecuteDeleteAsync();
+            }
+        }
+        Check(await Scalar(taskSnapshot) == tasksBefore, "owned migration task fixtures are cleaned and original tasks survive");
+        Check(await Scalar(projectSnapshot) == projectsBefore, "owned migration project fixtures are cleaned and original project metadata survives");
+        Check(await Scalar(usersSnapshot) == usersBefore && await Scalar(membersSnapshot) == membersBefore, "owned account fixtures are cleaned and original accounts and memberships survive");
+        Console.WriteLine($"{count} isolated project code migration preservation checks passed. No live migration was attempted.");
     }
 }

@@ -30,6 +30,8 @@ function Get-LiveFingerprint {
 BEGIN READ ONLY;
 SELECT md5(jsonb_build_object(
  'tasks', (SELECT jsonb_agg(to_jsonb(t) ORDER BY "Id") FROM "Tasks" t),
+ 'projects', (SELECT jsonb_agg(to_jsonb(p) ORDER BY "Id") FROM "Projects" p),
+ 'members', (SELECT jsonb_agg(to_jsonb(m) ORDER BY "ProjectId", "UserId") FROM "ProjectMembers" m),
  'migrations', (SELECT jsonb_agg(to_jsonb(m) ORDER BY "MigrationId") FROM "__EFMigrationsHistory" m),
  'sequence', (SELECT jsonb_build_object('last_value', last_value, 'is_called', is_called, 'log_cnt', log_cnt) FROM "TaskCodeSequence"),
  'database', (SELECT jsonb_build_object('owner', datdba, 'acl', datacl) FROM pg_database WHERE datname = current_database()),
